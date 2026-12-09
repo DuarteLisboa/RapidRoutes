@@ -1,0 +1,44 @@
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
+import { pathLength, type Coord3 } from './geo.js';
+import type { Router } from './routing/types.js';
+
+const router: Router = {
+  route: async (points) => {
+    const coordinates = points.map(([lng, lat]) => [lng, lat, 0] as Coord3);
+    return { coordinates, distanceM: pathLength(coordinates) * 1.3, ascentM: 0 };
+  },
+};
+
+let baseUrl = '';
+let close = () => {};
+
+beforeAll(async () => {
+  const server = createApp(router).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+  close = () => server.close();
+});
+afterAll(() => close());
+
+const post = (body: unknown) =>
+  fetch(`${baseUrl}/api/loops`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+describe('POST /api/loops', () => {
+  it('gera voltas para um pedido válido', async () => {
+    const res = await post({ start: { lat: 38.72, lng: -9.14 }, distanceKm: 20, activity: 'run' });
+    expect(res.status).toBe(200);
+    const { loops } = await res.json();
+    expect(loops.length).toBeGreaterThan(0);
+  });
+
+  it('rejeita pedidos inválidos com 400', async () => {
+    const res = await post({ start: { lat: 999, lng: 0 }, distanceKm: 20, activity: 'skate' });
+    expect(res.status).toBe(400);
+  });
+});
