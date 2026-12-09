@@ -389,66 +389,6 @@ input[type='range'] {
   color: var(--text);
 }
 
-/* Strava */
-.strava-connect {
-  display: block;
-  padding: 10px 16px;
-  border-radius: var(--radius);
-  background: #fc4c02;
-  color: #fff;
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
-}
-
-.strava-connect:hover {
-  background: #e34402;
-}
-
-.strava .hint {
-  margin: 0;
-}
-
-.strava-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 0.92rem;
-}
-
-.checkbox {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 0.92rem;
-}
-
-.checkbox input {
-  margin-top: 3px;
-  accent-color: #fc4c02;
-}
-
-.checkbox small {
-  display: block;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-.strava-attribution {
-  align-self: flex-end;
-  color: #fc4c02;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.novelty {
-  color: #2f9e44;
-  font-weight: 600;
-}
-
 /* Páginas legais */
 .legal-links {
   display: block;

@@ -3,7 +3,6 @@ import { fetchLoops } from './api';
 import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
 import { MapView } from './components/MapView';
-import { StravaPanel } from './components/StravaPanel';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
 import {
@@ -27,8 +26,6 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preferNew, setPreferNew] = useState(false);
-  const [stravaReady, setStravaReady] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const legalRoute = useLegalRoute();
 
@@ -74,7 +71,7 @@ export function App() {
     setError(null);
     try {
       const result = await fetchLoops(
-        { start: { lng: start[0], lat: start[1] }, distanceKm, activity, elevation, preferNew: preferNew && stravaReady },
+        { start: { lng: start[0], lat: start[1] }, distanceKm, activity, elevation },
         controller.signal,
       );
       setLoops(result);
@@ -147,8 +144,6 @@ export function App() {
           </div>
         </section>
 
-        <StravaPanel preferNew={preferNew} onPreferNewChange={setPreferNew} onReadyChange={setStravaReady} />
-
         <section className="field">
           <span className="field-label">Partida</span>
           <div className="start-row">
@@ -187,11 +182,6 @@ export function App() {
                       <span>{formatKm(loop.distanceM)}</span>
                       <span>↗ {formatMeters(loop.ascentM)}</span>
                       <span>{formatDuration(loop.estimatedTimeS)}</span>
-                      {loop.novelty !== undefined && (
-                        <span className="novelty" title="Percentagem do percurso por estradas onde nunca estiveste">
-                          {Math.round(loop.novelty * 100)}% novo
-                        </span>
-                      )}
                     </span>
                   </button>
                 </li>
