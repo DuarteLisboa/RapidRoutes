@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { z } from 'zod';
 import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
+import { rateLimit, type RateLimitOptions } from './rateLimit.js';
 import type { Router } from './routing/types.js';
 import { readCookie, SESSION_COOKIE, stravaRoutes, type StravaRoutesConfig } from './strava/routes.js';
 import type { StravaService } from './strava/service.js';
@@ -22,10 +23,26 @@ export interface AppOptions {
   generateOptions?: GenerateOptions;
   /** Integração com o Strava (opcional: só ativa se houver credenciais). */
   strava?: { service: StravaService; config: StravaRoutesConfig };
+  /** Pasta do frontend compilado (web/dist). Se indicada, a API também serve o site. */
+  staticDir?: string;
+  /** Limite de pedidos de voltas por IP. */
+  loopsRateLimit?: RateLimitOptions;
+  /** Atrás de um proxy (Render, Caddy...): usar o IP real do cliente. */
+  trustProxy?: boolean;
 }
 
-export function createApp(router: Router, { generateOptions = {}, strava }: AppOptions = {}) {
+export function createApp(
+  router: Router,
+  {
+    generateOptions = {},
+    strava,
+    staticDir,
+    loopsRateLimit = { windowMs: 60_000, max: 6 },
+    trustProxy = false,
+  }: AppOptions = {},
+) {
   const app = express();
+  if (trustProxy) app.set('trust proxy', 1);
   app.use(cors());
   app.use(express.json({ limit: '10kb' }));
 
@@ -41,7 +58,7 @@ export function createApp(router: Router, { generateOptions = {}, strava }: AppO
     });
   }
 
-  app.post('/api/loops', async (req, res) => {
+  app.post('/api/loops', rateLimit(loopsRateLimit), async (req, res) => {
     const parsed = LoopRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
@@ -76,6 +93,25 @@ export function createApp(router: Router, { generateOptions = {}, strava }: AppO
       res.status(500).json({ error: 'Erro interno ao gerar voltas.' });
     }
   });
+
+  // Rotas /api desconhecidas: 404 em JSON (não devolver o index.html).
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Não encontrado.' });
+  });
+
+  if (staticDir) {
+    // Ficheiros com hash no nome (assets/) podem ficar em cache "para sempre".
+    app.use(
+      express.static(staticDir, {
+        setHeaders: (res, filePath) => {
+          if (/[\\/]assets[\\/]/.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        },
+      }),
+    );
+    app.get(/.*/, (_req, res) => {
+      res.sendFile('index.html', { root: staticDir });
+    });
+  }
 
   return app;
 }
