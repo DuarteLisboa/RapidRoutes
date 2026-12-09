@@ -42,13 +42,6 @@ describe('scoreLoop', () => {
     expect(scoreLoop({ ...base, overlap: 0.3 }, 30_000, 'any')).toBeGreaterThan(perfect);
   });
 
-  it('penaliza estradas conhecidas só quando a familiaridade é indicada', () => {
-    expect(scoreLoop({ ...base, familiarity: 0.9 }, 30_000, 'any')).toBeGreaterThan(
-      scoreLoop({ ...base, familiarity: 0.1 }, 30_000, 'any'),
-    );
-    expect(scoreLoop({ ...base, familiarity: undefined }, 30_000, 'any')).toBe(scoreLoop(base, 30_000, 'any'));
-  });
-
   it('respeita a preferência de desnível', () => {
     const flat = { ...base, ascentM: 50 };
     const hilly = { ...base, ascentM: 900 };

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { destination, type Coord3, type LngLat } from '../geo.js';
 import type { RouteResult, Router } from '../routing/types.js';
-import type { RoadCoverage } from '../strava/knownRoads.js';
 import { ACTIVITIES, estimateTimeS, type Activity, type ElevationPreference } from './activities.js';
 import { overlapRatio, scoreLoop, similarity } from './scoring.js';
 
@@ -12,10 +11,6 @@ export interface LoopRequest {
   elevation: ElevationPreference;
   /** Quantas voltas devolver. */
   count: number;
-  /** Estradas que o utilizador já conhece (ex.: do Strava). Permite calcular `novelty`. */
-  knownRoads?: RoadCoverage;
-  /** Dar preferência a voltas por estradas novas (requer `knownRoads`). */
-  preferNew?: boolean;
 }
 
 export interface Loop {
@@ -29,8 +24,6 @@ export interface Loop {
   score: number;
   /** Direção geral da volta, em graus (0 = norte). */
   bearing: number;
-  /** Fração do percurso por estradas onde o utilizador nunca esteve (0–1), se conhecida. */
-  novelty?: number;
 }
 
 export interface GenerateOptions {
@@ -161,14 +154,8 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     .filter((r): r is NonNullable<typeof r> => r !== null)
     .map(({ bearing, route }) => {
       const overlap = overlapRatio(route.coordinates);
-      const familiarity = req.knownRoads?.coverage(route.coordinates);
       const score = scoreLoop(
-        {
-          distanceM: route.distanceM,
-          ascentM: route.ascentM,
-          overlap,
-          familiarity: req.preferNew ? familiarity : undefined,
-        },
+        { distanceM: route.distanceM, ascentM: route.ascentM, overlap },
         req.distanceM,
         req.elevation,
       );
@@ -181,7 +168,6 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
         overlap,
         score,
         bearing: Math.round(bearing),
-        ...(familiarity === undefined ? {} : { novelty: 1 - familiarity }),
       };
     })
     .sort((a, b) => a.score - b.score);

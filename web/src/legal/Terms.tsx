@@ -43,12 +43,10 @@ export function Terms() {
         massa (scraping), nem tentar contornar as suas medidas de segurança.
       </p>
 
-      <h2>5. Ligação ao Strava</h2>
+      <h2>5. Marcas</h2>
       <p>
-        A ligação ao Strava é opcional e só de leitura: o {appName} nunca publica nem altera nada na tua conta. A
-        utilização do Strava está sujeita aos termos do próprio Strava. O {appName} não é afiliado, patrocinado nem
-        aprovado pela Strava, Inc., pela Garmin ou pelo Komoot. Os nomes destas empresas e produtos são marcas dos
-        respetivos titulares.
+        O {appName} não é afiliado, patrocinado nem aprovado pela Strava, Inc., pela Garmin ou pelo Komoot. Os nomes
+        destas empresas e produtos são marcas dos respetivos titulares e só aparecem nos guias de importação do GPX.
       </p>
 
       <h2>6. Dados de terceiros</h2>
