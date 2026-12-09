@@ -1,9 +1,12 @@
 import cors from 'cors';
 import express from 'express';
 import { z } from 'zod';
+import type { LngLat } from './geo.js';
 import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
 import { rateLimit, type RateLimitOptions } from './rateLimit.js';
 import type { Router } from './routing/types.js';
+
+const NDJSON = 'application/x-ndjson';
 
 const LoopRequestSchema = z.object({
   start: z.object({
@@ -51,27 +54,43 @@ export function createApp(
       return;
     }
     const { start, distanceKm, activity, elevation, count } = parsed.data;
+    const loopRequest = { start: [start.lng, start.lat] as LngLat, distanceM: distanceKm * 1000, activity, elevation, count };
+
+    const failure = (err: unknown) => {
+      if (err instanceof NoLoopsError) return { status: 422, error: err.message };
+      console.error(err);
+      return { status: 500, error: 'Erro interno ao gerar voltas.' };
+    };
+
+    // Com "Accept: application/x-ndjson", a resposta é uma linha JSON por evento:
+    // {"type":"progress","done":2,"total":6} ... e no fim {"type":"result","loops":[...]}
+    // (ou {"type":"error",...}). Assim o browser pode mostrar o progresso real.
+    if (req.get('accept')?.includes(NDJSON)) {
+      res.status(200);
+      res.set({ 'Content-Type': `${NDJSON}; charset=utf-8`, 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders();
+      const send = (event: object) => {
+        if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+      };
+      try {
+        const loops = await generateLoops(router, loopRequest, {
+          ...generateOptions,
+          onProgress: (done, total) => send({ type: 'progress', done, total }),
+        });
+        send({ type: 'result', loops });
+      } catch (err) {
+        send({ type: 'error', ...failure(err) });
+      }
+      res.end();
+      return;
+    }
 
     try {
-      const loops = await generateLoops(
-        router,
-        {
-          start: [start.lng, start.lat],
-          distanceM: distanceKm * 1000,
-          activity,
-          elevation,
-          count,
-        },
-        generateOptions,
-      );
+      const loops = await generateLoops(router, loopRequest, generateOptions);
       res.json({ loops });
     } catch (err) {
-      if (err instanceof NoLoopsError) {
-        res.status(422).json({ error: err.message });
-        return;
-      }
-      console.error(err);
-      res.status(500).json({ error: 'Erro interno ao gerar voltas.' });
+      const { status, error } = failure(err);
+      res.status(status).json({ error });
     }
   });
 

@@ -42,3 +42,57 @@ describe('POST /api/loops', () => {
     expect(res.status).toBe(400);
   });
 });
+
+const postNdjson = (url: string, body: unknown) =>
+  fetch(`${url}/api/loops`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+    body: JSON.stringify(body),
+  });
+
+const events = async (res: Response) =>
+  (await res.text())
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { type: string; done?: number; total?: number; loops?: unknown[]; status?: number });
+
+describe('POST /api/loops com progresso (NDJSON)', () => {
+  it('envia o progresso de cada direção e no fim as voltas', async () => {
+    const res = await postNdjson(baseUrl, { start: { lat: 38.72, lng: -9.14 }, distanceKm: 20, activity: 'run' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/x-ndjson');
+
+    const list = await events(res);
+    const progress = list.filter((e) => e.type === 'progress');
+    expect(progress[0]).toEqual({ type: 'progress', done: 0, total: 6 });
+    expect(progress.at(-1)).toEqual({ type: 'progress', done: 6, total: 6 });
+    expect(progress.map((e) => e.done)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+
+    const last = list.at(-1)!;
+    expect(last.type).toBe('result');
+    expect(last.loops!.length).toBeGreaterThan(0);
+  });
+
+  it('termina com um evento de erro quando não há voltas', async () => {
+    const failing: Router = { route: async () => Promise.reject(new Error('sem rota')) };
+    const server = createApp(failing).listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const res = await postNdjson(`http://localhost:${(server.address() as AddressInfo).port}`, {
+        start: { lat: 38.72, lng: -9.14 },
+        distanceKm: 20,
+        activity: 'run',
+      });
+      const last = (await events(res)).at(-1)!;
+      expect(last).toMatchObject({ type: 'error', status: 422 });
+    } finally {
+      server.close();
+    }
+  });
+
+  it('valida o pedido antes de abrir o streaming', async () => {
+    const res = await postNdjson(baseUrl, { start: { lat: 999, lng: 0 }, distanceKm: 20, activity: 'run' });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('content-type')).toContain('application/json');
+  });
+});

@@ -40,6 +40,8 @@ export interface GenerateOptions {
   /** Voltas com semelhança acima disto são consideradas duplicadas. */
   maxSimilarity?: number;
   random?: () => number;
+  /** Chamado sempre que uma direção termina (com ou sem volta). */
+  onProgress?: (done: number, total: number) => void;
 }
 
 export class NoLoopsError extends Error {
@@ -134,6 +136,7 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     concurrency: 2,
     maxSimilarity: 0.6,
     random: Math.random,
+    onProgress: () => {},
     ...options,
   };
 
@@ -141,12 +144,16 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
   const bearings = Array.from({ length: opts.directions }, (_, i) => (offset + (i * 360) / opts.directions) % 360);
 
   const errors: unknown[] = [];
+  let done = 0;
+  opts.onProgress(0, bearings.length);
   const routes = await mapWithConcurrency(bearings, opts.concurrency, async (bearing) => {
     try {
       return { bearing, route: await loopInDirection(router, req, bearing, opts) };
     } catch (err) {
       errors.push(err);
       return null;
+    } finally {
+      opts.onProgress(++done, bearings.length);
     }
   });
 
