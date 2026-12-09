@@ -15,7 +15,6 @@ Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera vári
 - Várias voltas alternativas, ordenadas por qualidade
 - Perfil de elevação interativo: ao passar o rato, o ponto aparece no mapa
 - Exportação em **GPX 1.1** e guias de importação para Strava, Garmin Connect e Komoot
-- **Ligação ao Strava** (só leitura): as tuas atividades formam um mapa das estradas que já conheces, e a app pode **preferir voltas por estradas novas**, mostrando a percentagem nova de cada volta
 
 ![Perfil de elevação: ao passar o rato no km 13, o ponto correspondente aparece no mapa](docs/screenshots/elevation.png)
 
@@ -51,18 +50,15 @@ As alternativas tinham custos: o OSRM é muito rápido, mas não devolve elevaç
 
 **Uma heurística geométrica em vez de procurar a "volta ótima".** Encontrar o melhor ciclo com uma dada distância num grafo de estradas é um problema difícil e exigiria ter o grafo todo em memória. Pôr pontos num polígono, pedir ao motor de routing para os ligar e corrigir o raio converge em 1 a 3 iterações, funciona com qualquer motor A→B e dá variedade de graça (cada direção dá uma volta diferente).
 
-**Grelhas em vez de geometria exata.** Para medir troços repetidos e estradas já percorridas no Strava, o percurso é projetado numa grelha (~15 m e ~30 m). Comparar células é O(n), tolera o erro do GPS e a simplificação das polylines, e evita a comparação de segmentos de linha uns com os outros.
+**Grelhas em vez de geometria exata.** Para medir troços repetidos e a semelhança entre voltas, o percurso é projetado numa grelha de ~15 m. Comparar células é O(n), tolera pequenas diferenças de traçado e evita a comparação de segmentos de linha uns com os outros.
 
 **Mapa vetorial sem chave.** MapLibre GL com mosaicos da OpenFreeMap: sem conta, sem chave nem limites de utilização, e o estilo do mapa é definido no cliente.
-
-**Strava só de leitura, ao contrário do óbvio.** A API do Strava não permite criar rotas, por isso a integração lê as atividades para descobrir estradas novas, em vez de enviar a volta para o Strava. O GPX cobre o envio para o GPS.
 
 **Um único serviço em produção.** A API Express serve também o frontend compilado: um só deploy, sem CORS em produção, e cabe no plano gratuito da Render.
 
 **Compromissos conscientes (MVP).**
-- As sessões do Strava ficam em memória: perdem-se num reinício e não funcionam com mais do que uma instância. Para escalar, iriam para Redis ou PostgreSQL, com os tokens cifrados.
 - O servidor público do BRouter limita a velocidade e a fiabilidade. O passo seguinte é alojar o próprio BRouter com os segmentos de Portugal.
-- O limite de pedidos também é em memória, por instância.
+- O limite de pedidos fica em memória e é contado por instância. Com várias instâncias, passaria para o Redis.
 
 ## O algoritmo das voltas
 
@@ -79,19 +75,9 @@ Os motores de routing sabem ir de A para B, mas não sabem fazer "uma volta de 4
    - **Desnível:** em m/km, penalizado no modo "plano" ou quando falta no modo "com subidas".
 6. **Diversidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas.
 
-## Integração com o Strava
-
-A API do Strava não permite **criar** rotas, só ler. Por isso a integração funciona ao contrário: em vez de enviar a volta para o Strava, a app lê as atividades do utilizador para saber por onde ele já passou.
-
-1. **OAuth 2.0** (`server/src/strava/routes.ts`): `/api/strava/login` redireciona para o Strava com o scope `activity:read_all` e um `state` aleatório num cookie httpOnly, como proteção contra CSRF. O `/api/strava/callback` valida o `state`, troca o código por tokens e cria uma sessão (cookie `rr_sid`). Os tokens expiram ao fim de 6 h e são renovados automaticamente.
-2. **Estradas conhecidas** (`server/src/strava/knownRoads.ts`): as últimas ~1000 atividades são lidas em segundo plano. A `summary_polyline` de cada uma é descodificada, densificada a cada 15 m e projetada numa grelha de ~30 m. Ao consultar, também se verificam as células vizinhas, para tolerar o erro do GPS e a simplificação da polyline.
-3. **Pontuação:** com "Preferir estradas novas" ativo, a fração do percurso por estradas conhecidas entra na pontuação (`+1,5 × familiaridade`).
-
-> As sessões ficam em memória (MVP). Para mais utilizadores, convém guardá-las numa base de dados, cifrar os tokens e usar os botões oficiais "Connect with Strava" das [brand guidelines](https://developers.strava.com/guidelines/).
-
 ## Termos e privacidade
 
-A app inclui **Termos de Utilização** (`#/termos`) e **Política de Privacidade** (`#/privacidade`), em `web/src/legal/`, com links no rodapé. A política descreve os dados tratados, os serviços de terceiros (BRouter, OpenFreeMap, Strava), os cookies e os direitos previstos no RGPD. As sessões do Strava expiram ao fim de 7 dias, tal como a política diz.
+A app inclui **Termos de Utilização** (`#/termos`) e **Política de Privacidade** (`#/privacidade`), em `web/src/legal/`, com links no rodapé. A política descreve os dados tratados, os serviços de terceiros (BRouter, OpenFreeMap) e os direitos previstos no RGPD. A app não usa cookies nem guarda dados no servidor.
 
 > O email de contacto e a data de atualização estão em `web/src/legal/config.ts`. Estes textos são um ponto de partida e não substituem aconselhamento jurídico.
 
@@ -121,9 +107,6 @@ Configuração (opcional), em `server/.env`, a partir de `server/.env.example`:
 | `NODE_ENV` | — | `production` faz a API servir também o frontend compilado |
 | `STATIC_DIR` | `web/dist` | Pasta do frontend compilado (produção) |
 | `BROUTER_URL` | `https://brouter.de/brouter` | Servidor BRouter |
-| `APP_URL` | `http://localhost:5173/` | Endereço do frontend (regresso do login) |
-| `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` | — | Ativam a integração com o Strava |
-| `STRAVA_REDIRECT_URI` | `<APP_URL>api/strava/callback` | Callback OAuth |
 
 > O servidor público do BRouter serve para desenvolvimento e demonstrações. Para produção, aloja o teu próprio BRouter (há imagens Docker) com os segmentos de dados da tua região.
 
@@ -152,7 +135,6 @@ Notas:
 
 - [ ] Alojar o próprio BRouter em Docker (dados de Portugal)
 - [ ] Enviar cursos para o relógio através da Garmin Courses API (requer aprovação no Garmin Connect Developer Program)
-- [ ] Sessões do Strava persistentes e com tokens cifrados
 - [ ] Contas de utilizador e voltas favoritas (PostgreSQL + PostGIS)
 - [ ] Pontos de interesse no percurso: fontes, cafés, oficinas (Overpass API)
 - [ ] Filtro de tipo de piso (asfalto / terra)
