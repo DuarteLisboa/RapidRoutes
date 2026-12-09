@@ -1,0 +1,74 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp, type AppOptions } from './app.js';
+import { pathLength, type Coord3 } from './geo.js';
+import type { Router } from './routing/types.js';
+
+const router: Router = {
+  route: async (points) => {
+    const coordinates = points.map(([lng, lat]) => [lng, lat, 0] as Coord3);
+    return { coordinates, distanceM: pathLength(coordinates) * 1.3, ascentM: 0 };
+  },
+};
+
+let close = () => {};
+afterEach(() => close());
+
+async function start(options: AppOptions) {
+  const server = createApp(router, options).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  close = () => server.close();
+  return `http://localhost:${(server.address() as AddressInfo).port}`;
+}
+
+const loopsRequest = (base: string) =>
+  fetch(`${base}/api/loops`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ start: { lat: 38.72, lng: -9.14 }, distanceKm: 10, activity: 'run' }),
+  });
+
+describe('limite de pedidos', () => {
+  it('responde 429 com Retry-After quando se excede o limite', async () => {
+    const base = await start({ loopsRateLimit: { windowMs: 60_000, max: 2 } });
+    expect((await loopsRequest(base)).status).toBe(200);
+    expect((await loopsRequest(base)).status).toBe(200);
+    const blocked = await loopsRequest(base);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});
+
+describe('frontend em produção', () => {
+  const staticDir = mkdtempSync(join(tmpdir(), 'rapidroutes-web-'));
+  mkdirSync(join(staticDir, 'assets'));
+  writeFileSync(join(staticDir, 'index.html'), '<!doctype html><title>RapidRoutes</title>');
+  writeFileSync(join(staticDir, 'assets', 'app-abc123.js'), 'console.log(1)');
+
+  it('serve o index.html e os assets com cache longa', async () => {
+    const base = await start({ staticDir });
+    const page = await fetch(`${base}/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('RapidRoutes');
+
+    const asset = await fetch(`${base}/assets/app-abc123.js`);
+    expect(asset.headers.get('cache-control')).toContain('immutable');
+  });
+
+  it('devolve o index.html em rotas do site e 404 JSON em rotas /api desconhecidas', async () => {
+    const base = await start({ staticDir });
+    expect(await (await fetch(`${base}/qualquer/pagina`)).text()).toContain('RapidRoutes');
+
+    const missing = await fetch(`${base}/api/nao-existe`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'Não encontrado.' });
+  });
+
+  it('a API continua a funcionar com o frontend ativo', async () => {
+    const base = await start({ staticDir });
+    expect(await (await fetch(`${base}/api/health`)).json()).toEqual({ ok: true });
+  });
+});

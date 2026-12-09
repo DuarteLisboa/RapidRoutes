@@ -1,0 +1,25 @@
+# Blueprint da Render (https://render.com/docs/blueprint-spec).
+# Um único serviço: a API Node serve também o frontend compilado.
+services:
+  - type: web
+    name: rapidroutes
+    runtime: node
+    plan: free
+    # As devDependencies (TypeScript, Vite) são precisas para compilar.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: APP_URL
+        value: https://www.rapidroutes.pt/
+      - key: BROUTER_URL
+        value: https://brouter.de/brouter
+      # Opcional: preencher no painel da Render para ativar o Strava.
+      - key: STRAVA_CLIENT_ID
+        sync: false
+      - key: STRAVA_CLIENT_SECRET
+        sync: false
