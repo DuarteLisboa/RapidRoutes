@@ -3,6 +3,10 @@
 **Descobre voltas circulares para os teus treinos de ciclismo e corrida.**
 Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera várias voltas que começam e acabam no mesmo sítio, com perfil de altimetria, tempo estimado e exportação em GPX para o teu GPS (Garmin, Wahoo, etc.).
 
+**🌐 Experimenta em [www.rapidroutes.pt](https://www.rapidroutes.pt)**
+
+![Três voltas de estrada de ~40 km com partida em Sintra, com a volta selecionada desenhada no mapa](docs/screenshots/app.png)
+
 ## Funcionalidades
 
 - Quatro atividades: **Estrada**, **Gravel**, **BTT** e **Corrida**, cada uma com um perfil de routing próprio
@@ -12,6 +16,8 @@ Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera vári
 - Perfil de elevação interativo: ao passar o rato, o ponto aparece no mapa
 - Exportação em **GPX 1.1** e guias de importação para Strava, Garmin Connect e Komoot
 - **Ligação ao Strava** (só leitura): as tuas atividades formam um mapa das estradas que já conheces, e a app pode **preferir voltas por estradas novas**, mostrando a percentagem nova de cada volta
+
+![Perfil de elevação: ao passar o rato no km 13, o ponto correspondente aparece no mapa](docs/screenshots/elevation.png)
 
 ## Arquitetura
 
@@ -29,6 +35,34 @@ Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera vári
 | Routing | [BRouter](https://brouter.de) sobre dados OpenStreetMap, com elevação SRTM incluída |
 
 O motor de routing fica atrás de uma interface `Router` (`server/src/routing/types.ts`), por isso trocar o BRouter por GraphHopper, OSRM ou Valhalla implica escrever só um novo cliente.
+
+## Decisões técnicas
+
+**Porquê o BRouter?** Precisava de um motor de routing que soubesse a diferença entre uma estrada boa para bicicleta de estrada, um caminho de gravel e um trilho de BTT, e que devolvesse a altimetria. O BRouter cumpre as duas coisas:
+- tem perfis feitos para ciclismo (`fastbike-lowtraffic`, `gravel`, `mtb`) e para caminhada/corrida (`hiking-beta`), que evitam vias rápidas e estradas com muito trânsito;
+- devolve a elevação de cada ponto (dados SRTM), por isso o perfil e o desnível não precisam de outro serviço;
+- é open source, tem um servidor público sem chave de API e pode ser alojado em Docker com os dados de Portugal.
+
+As alternativas tinham custos: o OSRM é muito rápido, mas não devolve elevação e os perfis ficam fixos no pré-processamento dos dados; as APIs alojadas do GraphHopper e do OpenRouteService pedem chave e têm quotas; a Google não tem perfis de bicicleta de estrada ou gravel, nem dados de elevação no mesmo pedido.
+
+**O preço de usar o servidor público.** O brouter.de é gratuito, mas partilhado: por vezes demora ou corta pedidos longos. Por isso o cliente (`server/src/routing/brouter.ts`) repete os pedidos que falham por erros temporários (timeout, watchdog, HTTP 5xx), o gerador faz no máximo 2 pedidos em paralelo, e a API limita cada IP a 6 gerações por minuto. Se uma direção falha, guarda-se a melhor tentativa em vez de desistir de tudo.
+
+**Gerar voltas no servidor, não no browser.** Cada geração faz até ~18 pedidos ao BRouter. No servidor, o frontend faz um único pedido, as repetições e o paralelismo ficam escondidos, o limite de pedidos protege o BRouter, e trocar de motor de routing não mexe no frontend.
+
+**Uma heurística geométrica em vez de procurar a "volta ótima".** Encontrar o melhor ciclo com uma dada distância num grafo de estradas é um problema difícil e exigiria ter o grafo todo em memória. Pôr pontos num polígono, pedir ao motor de routing para os ligar e corrigir o raio converge em 1 a 3 iterações, funciona com qualquer motor A→B e dá variedade de graça (cada direção dá uma volta diferente).
+
+**Grelhas em vez de geometria exata.** Para medir troços repetidos e estradas já percorridas no Strava, o percurso é projetado numa grelha (~15 m e ~30 m). Comparar células é O(n), tolera o erro do GPS e a simplificação das polylines, e evita a comparação de segmentos de linha uns com os outros.
+
+**Mapa vetorial sem chave.** MapLibre GL com mosaicos da OpenFreeMap: sem conta, sem chave nem limites de utilização, e o estilo do mapa é definido no cliente.
+
+**Strava só de leitura, ao contrário do óbvio.** A API do Strava não permite criar rotas, por isso a integração lê as atividades para descobrir estradas novas, em vez de enviar a volta para o Strava. O GPX cobre o envio para o GPS.
+
+**Um único serviço em produção.** A API Express serve também o frontend compilado: um só deploy, sem CORS em produção, e cabe no plano gratuito da Render.
+
+**Compromissos conscientes (MVP).**
+- As sessões do Strava ficam em memória: perdem-se num reinício e não funcionam com mais do que uma instância. Para escalar, iriam para Redis ou PostgreSQL, com os tokens cifrados.
+- O servidor público do BRouter limita a velocidade e a fiabilidade. O passo seguinte é alojar o próprio BRouter com os segmentos de Portugal.
+- O limite de pedidos também é em memória, por instância.
 
 ## O algoritmo das voltas
 
@@ -53,7 +87,7 @@ A API do Strava não permite **criar** rotas, só ler. Por isso a integração f
 2. **Estradas conhecidas** (`server/src/strava/knownRoads.ts`): as últimas ~1000 atividades são lidas em segundo plano. A `summary_polyline` de cada uma é descodificada, densificada a cada 15 m e projetada numa grelha de ~30 m. Ao consultar, também se verificam as células vizinhas, para tolerar o erro do GPS e a simplificação da polyline.
 3. **Pontuação:** com "Preferir estradas novas" ativo, a fração do percurso por estradas conhecidas entra na pontuação (`+1,5 × familiaridade`).
 
-> As sessões ficam em memória (MVP). Antes de publicar, convém guardá-las numa base de dados, cifrar os tokens e usar os botões oficiais "Connect with Strava" das [brand guidelines](https://developers.strava.com/guidelines/).
+> As sessões ficam em memória (MVP). Para mais utilizadores, convém guardá-las numa base de dados, cifrar os tokens e usar os botões oficiais "Connect with Strava" das [brand guidelines](https://developers.strava.com/guidelines/).
 
 ## Termos e privacidade
 
