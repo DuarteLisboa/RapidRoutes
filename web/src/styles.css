@@ -169,6 +169,52 @@ input[type='range'] {
   opacity: 0.55;
 }
 
+/* Botão "Gerar voltas" com barra de progresso */
+.generate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.generate .hint {
+  margin: 0;
+}
+
+.generate-button {
+  position: relative;
+  overflow: hidden;
+}
+
+.generate-button.is-loading,
+.generate-button.is-loading:disabled {
+  opacity: 1;
+  cursor: progress;
+  background: #ffd8a8;
+  color: var(--accent-dark);
+}
+
+.generate-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  transition: width 0.4s ease-out;
+}
+
+.generate-label {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.generate-button.is-loading .generate-label {
+  color: #5c1f00;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .generate-fill {
+    transition: none;
+  }
+}
+
 .secondary {
   border: 1px solid var(--border);
   background: var(--surface);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatDuration, formatKm } from './format';
 import { computeProfile, nearestByDistance } from './geo';
 import { toGpx } from './gpx';
+import { progressValue } from './progress';
 
 describe('computeProfile', () => {
   it('acumula a distância e mantém a elevação', () => {
@@ -36,5 +37,30 @@ describe('toGpx', () => {
     const gpx = toGpx('Volta <1> & café', [[-9.1, 38.7, 12.34]]);
     expect(gpx).toContain('<trkpt lat="38.700000" lon="-9.100000"><ele>12.3</ele></trkpt>');
     expect(gpx).toContain('Volta &lt;1&gt; &amp; café');
+  });
+});
+
+describe('progressValue', () => {
+  it('começa em 0 e acaba em 1', () => {
+    expect(progressValue(0, 6, 0)).toBe(0);
+    expect(progressValue(6, 6, 0)).toBe(1);
+  });
+
+  it('avança com o tempo, mas sem passar a fase atual', () => {
+    const early = progressValue(2, 6, 1_000);
+    const late = progressValue(2, 6, 60_000);
+    expect(late).toBeGreaterThan(early);
+    expect(late).toBeLessThan(3 / 6);
+  });
+
+  it('nunca anda para trás quando chega uma nova fase', () => {
+    for (let done = 0; done < 6; done++) {
+      expect(progressValue(done + 1, 6, 0)).toBeGreaterThan(progressValue(done, 6, 1e9));
+    }
+  });
+
+  it('assume 6 direções enquanto o total não é conhecido', () => {
+    expect(progressValue(0, 0, 60_000)).toBeLessThan(1 / 6);
+    expect(progressValue(0, 0, 60_000)).toBeGreaterThan(0);
   });
 });

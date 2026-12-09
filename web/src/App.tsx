@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
-import { fetchLoops } from './api';
+import { fetchLoops, type Progress } from './api';
 import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
+import { GenerateButton } from './components/GenerateButton';
 import { MapView } from './components/MapView';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
@@ -24,6 +25,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverPoint, setHoverPoint] = useState<LngLat | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -68,11 +70,17 @@ export function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
+    setProgress(null);
     setError(null);
     try {
       const result = await fetchLoops(
         { start: { lng: start[0], lat: start[1] }, distanceKm, activity, elevation },
-        controller.signal,
+        {
+          signal: controller.signal,
+          onProgress: (p) => {
+            if (abortRef.current === controller) setProgress(p);
+          },
+        },
       );
       setLoops(result);
       setSelectedId(result[0]?.id ?? null);
@@ -156,10 +164,13 @@ export function App() {
           </div>
         </section>
 
-        <button className="primary" onClick={generate} disabled={!start || loading}>
-          {loading ? 'A calcular voltas…' : loops.length ? 'Gerar outras voltas' : 'Gerar voltas'}
-        </button>
-        {loading && <p className="hint">Isto pode demorar 10–20 segundos: cada volta é ajustada até acertar na distância.</p>}
+        <GenerateButton
+          loading={loading}
+          progress={progress}
+          disabled={!start}
+          hasLoops={loops.length > 0}
+          onClick={generate}
+        />
         {error && (
           <p className="error" role="alert">
             {error}
