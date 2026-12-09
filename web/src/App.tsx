@@ -4,6 +4,7 @@ import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
 import { MapView } from './components/MapView';
 import { StravaPanel } from './components/StravaPanel';
+import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
 import {
   ACTIVITY_OPTIONS,
@@ -29,6 +30,7 @@ export function App() {
   const [preferNew, setPreferNew] = useState(false);
   const [stravaReady, setStravaReady] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const legalRoute = useLegalRoute();
 
   const option = ACTIVITY_OPTIONS.find((o) => o.id === activity)!;
   const selectedIndex = loops.findIndex((l) => l.id === selectedId);
@@ -216,6 +218,9 @@ export function App() {
         <footer className="credits">
           Dados © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · routing{' '}
           <a href="https://brouter.de">BRouter</a> · mapa <a href="https://openfreemap.org">OpenFreeMap</a>
+          <span className="legal-links">
+            <a href="#/termos">Termos</a> · <a href="#/privacidade">Privacidade</a>
+          </span>
         </footer>
       </aside>
 
@@ -230,6 +235,8 @@ export function App() {
         />
         {!start && <div className="map-hint">Clica no mapa para escolher o ponto de partida</div>}
       </main>
+
+      {legalRoute && <LegalPage route={legalRoute} />}
     </div>
   );
 }
