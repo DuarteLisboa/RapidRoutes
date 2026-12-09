@@ -4,8 +4,6 @@ import { z } from 'zod';
 import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
 import { rateLimit, type RateLimitOptions } from './rateLimit.js';
 import type { Router } from './routing/types.js';
-import { readCookie, SESSION_COOKIE, stravaRoutes, type StravaRoutesConfig } from './strava/routes.js';
-import type { StravaService } from './strava/service.js';
 
 const LoopRequestSchema = z.object({
   start: z.object({
@@ -16,13 +14,10 @@ const LoopRequestSchema = z.object({
   activity: z.enum(['road', 'gravel', 'mtb', 'run']),
   elevation: z.enum(['any', 'flat', 'hilly']).default('any'),
   count: z.number().int().min(1).max(5).default(3),
-  preferNew: z.boolean().default(false),
 });
 
 export interface AppOptions {
   generateOptions?: GenerateOptions;
-  /** Integração com o Strava (opcional: só ativa se houver credenciais). */
-  strava?: { service: StravaService; config: StravaRoutesConfig };
   /** Pasta do frontend compilado (web/dist). Se indicada, a API também serve o site. */
   staticDir?: string;
   /** Limite de pedidos de voltas por IP. */
@@ -35,7 +30,6 @@ export function createApp(
   router: Router,
   {
     generateOptions = {},
-    strava,
     staticDir,
     loopsRateLimit = { windowMs: 60_000, max: 6 },
     trustProxy = false,
@@ -50,24 +44,13 @@ export function createApp(
     res.json({ ok: true });
   });
 
-  if (strava) {
-    app.use('/api/strava', stravaRoutes(strava.service, strava.config));
-  } else {
-    app.get('/api/strava/status', (_req, res) => {
-      res.json({ configured: false, connected: false });
-    });
-  }
-
   app.post('/api/loops', rateLimit(loopsRateLimit), async (req, res) => {
     const parsed = LoopRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
       return;
     }
-    const { start, distanceKm, activity, elevation, count, preferNew } = parsed.data;
-
-    const session = strava?.service.get(readCookie(req, SESSION_COOKIE));
-    const knownRoads = session?.roadsStatus === 'ready' ? session.roads : undefined;
+    const { start, distanceKm, activity, elevation, count } = parsed.data;
 
     try {
       const loops = await generateLoops(
@@ -78,8 +61,6 @@ export function createApp(
           activity,
           elevation,
           count,
-          knownRoads,
-          preferNew: preferNew && knownRoads !== undefined,
         },
         generateOptions,
       );

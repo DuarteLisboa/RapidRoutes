@@ -48,13 +48,11 @@ export interface ScoreInput {
   distanceM: number;
   ascentM: number;
   overlap: number;
-  /** Fração do percurso por estradas onde o utilizador já esteve (0–1). Só conta se definida. */
-  familiarity?: number;
 }
 
 /** Pontuação de uma volta candidata: quanto mais baixa, melhor. */
 export function scoreLoop(
-  { distanceM, ascentM, overlap, familiarity = 0 }: ScoreInput,
+  { distanceM, ascentM, overlap }: ScoreInput,
   targetM: number,
   elevation: ElevationPreference,
 ): number {
@@ -65,5 +63,5 @@ export function scoreLoop(
   if (elevation === 'flat') elevationPenalty = ascentPerKm / 15;
   if (elevation === 'hilly') elevationPenalty = Math.max(0, 1 - ascentPerKm / 20);
 
-  return distanceError * 4 + overlap * 2 + elevationPenalty + familiarity * 1.5;
+  return distanceError * 4 + overlap * 2 + elevationPenalty;
 }
