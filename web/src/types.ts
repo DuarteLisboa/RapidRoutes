@@ -13,8 +13,6 @@ export interface Loop {
   overlap: number;
   score: number;
   bearing: number;
-  /** Fração por estradas onde nunca estiveste (só com o Strava ligado). */
-  novelty?: number;
 }
 
 export interface LoopRequest {
@@ -22,14 +20,6 @@ export interface LoopRequest {
   distanceKm: number;
   activity: Activity;
   elevation: ElevationPreference;
-  preferNew: boolean;
-}
-
-export interface StravaStatus {
-  configured: boolean;
-  connected: boolean;
-  athlete?: { id: number; name: string };
-  roads?: { status: 'loading' | 'ready' | 'error'; activityCount: number };
 }
 
 export interface ActivityOption {
