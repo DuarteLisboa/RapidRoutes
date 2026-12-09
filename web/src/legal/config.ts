@@ -2,6 +2,6 @@
 export const LEGAL = {
   appName: 'RapidRoutes',
   /** Email para questões de privacidade e contacto geral. */
-  contactEmail: 'duartelisboa@dev.pt',
+  contactEmail: 'duarteslisboa@gamcil.com',
   lastUpdated: '9 de dezembro de 2026',
 };
