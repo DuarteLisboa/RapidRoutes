@@ -48,6 +48,8 @@ As alternativas tinham custos: o OSRM é muito rápido, mas não devolve elevaç
 
 **Gerar voltas no servidor, não no browser.** Cada geração faz até ~18 pedidos ao BRouter. No servidor, o frontend faz um único pedido, as repetições e o paralelismo ficam escondidos, o limite de pedidos protege o BRouter, e trocar de motor de routing não mexe no frontend.
 
+**Progresso real, por streaming.** Gerar voltas pode demorar 10–20 segundos. Em vez de um "a carregar" genérico, o `POST /api/loops` responde em [NDJSON](https://github.com/ndjson/ndjson-spec) quando o browser o pede (`Accept: application/x-ndjson`): uma linha por direção calculada e, no fim, as voltas. O botão enche-se com esse progresso e, entre eventos, avança devagar dentro da fase atual, para nunca parecer parado (`web/src/lib/progress.ts`). Escolhi NDJSON em vez de WebSockets ou Server-Sent Events porque é um pedido POST normal: o `fetch` lê o corpo aos poucos, sem ligações extra nem bibliotecas. Clientes sem esse cabeçalho continuam a receber JSON normal.
+
 **Uma heurística geométrica em vez de procurar a "volta ótima".** Encontrar o melhor ciclo com uma dada distância num grafo de estradas é um problema difícil e exigiria ter o grafo todo em memória. Pôr pontos num polígono, pedir ao motor de routing para os ligar e corrigir o raio converge em 1 a 3 iterações, funciona com qualquer motor A→B e dá variedade de graça (cada direção dá uma volta diferente).
 
 **Grelhas em vez de geometria exata.** Para medir troços repetidos e a semelhança entre voltas, o percurso é projetado numa grelha de ~15 m. Comparar células é O(n), tolera pequenas diferenças de traçado e evita a comparação de segmentos de linha uns com os outros.
