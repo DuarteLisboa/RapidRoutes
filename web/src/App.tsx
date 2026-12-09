@@ -95,12 +95,15 @@ export function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <header className="brand">
-          <img src="/favicon.svg" alt="" width={32} height={32} />
-          <div>
-            <h1>RapidRoutes</h1>
-            <p>Descobre voltas circulares para treinar.</p>
-          </div>
+        <header>
+          {/* Link para a página inicial: recarrega a app e volta ao estado inicial. */}
+          <a className="brand" href="/" title="Recomeçar">
+            <img src="/favicon.svg" alt="" width={32} height={32} />
+            <div>
+              <h1>RapidRoutes</h1>
+              <p>Descobre voltas circulares para treinar.</p>
+            </div>
+          </a>
         </header>
 
         <section className="field">
