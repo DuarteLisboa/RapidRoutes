@@ -82,13 +82,37 @@ Configuração (opcional), em `server/.env`, a partir de `server/.env.example`:
 
 | Variável | Por omissão | Descrição |
 |---|---|---|
-| `API_PORT` | `3001` | Porta da API |
+| `API_PORT` | `3001` | Porta da API em desenvolvimento |
+| `PORT` | — | Porta em produção (definida pela plataforma) |
+| `NODE_ENV` | — | `production` faz a API servir também o frontend compilado |
+| `STATIC_DIR` | `web/dist` | Pasta do frontend compilado (produção) |
 | `BROUTER_URL` | `https://brouter.de/brouter` | Servidor BRouter |
 | `APP_URL` | `http://localhost:5173/` | Endereço do frontend (regresso do login) |
 | `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` | — | Ativam a integração com o Strava |
 | `STRAVA_REDIRECT_URI` | `<APP_URL>api/strava/callback` | Callback OAuth |
 
 > O servidor público do BRouter serve para desenvolvimento e demonstrações. Para produção, aloja o teu próprio BRouter (há imagens Docker) com os segmentos de dados da tua região.
+
+## Deploy
+
+Em produção, a app é **um único serviço Node**: a API serve também o frontend compilado. Para correr a versão de produção localmente:
+
+```bash
+npm run build
+NODE_ENV=production PORT=8080 npm start   # http://localhost:8080
+```
+
+### Render
+
+O ficheiro [`render.yaml`](render.yaml) descreve o serviço (*Blueprint* da Render):
+
+1. Em [render.com](https://render.com), **New → Blueprint** e escolhe este repositório.
+2. Cada push para `main` volta a fazer o deploy automaticamente.
+3. Para usar um domínio próprio, em **Settings → Custom Domains** adiciona `www.rapidroutes.pt` e `rapidroutes.pt` e cria no registrar os registos DNS que a Render indicar. O certificado HTTPS é emitido automaticamente.
+
+Notas:
+- No plano gratuito, o serviço adormece após uns minutos sem visitas e o primeiro pedido seguinte demora a responder.
+- Cada IP pode pedir até **6 gerações de voltas por minuto**, para não sobrecarregar o servidor público do BRouter.
 
 ## Roadmap
 
