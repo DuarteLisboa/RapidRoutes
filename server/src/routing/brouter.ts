@@ -1,0 +1,75 @@
+import type { Coord3 } from '../geo.js';
+import { RoutingError, type Router } from './types.js';
+
+interface BRouterFeature {
+  properties?: Record<string, unknown>;
+  geometry?: { type?: string; coordinates?: number[][] };
+}
+
+interface BRouterOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  /** Novas tentativas em erros temporários (servidor ocupado, rede). */
+  retries?: number;
+  retryDelayMs?: number;
+}
+
+/**
+ * Cliente do BRouter (https://brouter.de). Devolve a geometria com elevação,
+ * a distância e o desnível positivo já filtrado.
+ */
+export function createBRouter(
+  baseUrl: string,
+  { fetchImpl = fetch, timeoutMs = 25_000, retries = 2, retryDelayMs = 600 }: BRouterOptions = {},
+): Router {
+  const routeOnce: Router['route'] = async (points, profile) => {
+    const lonlats = points.map(([lng, lat]) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join('|');
+    const params = new URLSearchParams({ lonlats, profile, alternativeidx: '0', format: 'geojson' });
+
+    let res: Response;
+    try {
+      res = await fetchImpl(`${baseUrl}?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      throw new RoutingError(`Não foi possível contactar o BRouter: ${(err as Error).message}`);
+    }
+
+    const text = await res.text();
+    let json: { features?: BRouterFeature[] } | undefined;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // O BRouter devolve erros em texto simples (ex.: "target island detected").
+    }
+
+    const feature = json?.features?.[0];
+    const coords = feature?.geometry?.coordinates;
+    if (!res.ok || !feature || feature.geometry?.type !== 'LineString' || !coords?.length) {
+      throw new RoutingError(text.trim().slice(0, 200) || `BRouter respondeu HTTP ${res.status}`);
+    }
+
+    return {
+      coordinates: coords.map((c) => [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0] as Coord3),
+      distanceM: Number(feature.properties?.['track-length'] ?? 0),
+      ascentM: Number(feature.properties?.['filtered ascend'] ?? 0),
+    };
+  };
+
+  return {
+    async route(points, profile) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await routeOnce(points, profile);
+        } catch (err) {
+          if (attempt >= retries || !isTransient(err)) throw err;
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+        }
+      }
+    },
+  };
+}
+
+/** Erros de carga/rede que vale a pena repetir (ao contrário de "ponto fora do mapa"). */
+export function isTransient(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : '';
+  return /watchdog|timeout|timed out|busy|contactar|HTTP 5\d\d/i.test(message);
+}
