@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { haversine, pathLength, type Coord3, type LngLat } from '../geo.js';
 import { RoutingError, type Router } from '../routing/types.js';
-import { generateLoops, initialRadius, loopWaypoints, NoLoopsError, type LoopRequest } from './generateLoops.js';
+import { explainFailure, generateLoops, initialRadius, loopWaypoints, NoLoopsError, type LoopRequest } from './generateLoops.js';
 
 const start: LngLat = [-9.1393, 38.7223];
 
@@ -67,5 +67,69 @@ describe('generateLoops', () => {
       },
     };
     await expect(generateLoops(broken, request)).rejects.toBeInstanceOf(NoLoopsError);
+  });
+
+  it('recusa partidas longe de qualquer estrada, sem calcular as outras direções', async () => {
+    // O motor "agarra" a partida a uma estrada a ~2 km (como quando se clica no rio).
+    const snapped: LngLat = [start[0], start[1] + 0.018];
+    const ok = fakeRouter();
+    const route = vi.fn(async (points: LngLat[], profile: string) => {
+      const result = await ok.route(points, profile);
+      return { ...result, coordinates: [[...snapped, 0] as Coord3, ...result.coordinates.slice(1)] };
+    });
+    const error = await generateLoops({ route }, request, { random: () => 0, concurrency: 1 }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NoLoopsError);
+    expect((error as Error).message).toMatch(/2,0 km da estrada mais próxima/);
+    expect(route).toHaveBeenCalledTimes(1);
+  });
+
+  it('descarta voltas muito mais curtas do que o pedido quando há outras boas', async () => {
+    // A oeste da partida é "mar": o motor devolve sempre a mesma volta de ~4 km, seja qual for o raio.
+    const ok = fakeRouter();
+    const seaside: Router = {
+      route: async (points, profile) => {
+        const west = points.slice(1, -1).some(([lng]) => lng < start[0] - 0.05);
+        if (!west) return ok.route(points, profile);
+        const tip: Coord3 = [start[0] - 0.02, start[1], 0];
+        const coordinates: Coord3[] = [[...start, 0], tip, [start[0] - 0.02, start[1] + 0.01, 0], [...start, 0]];
+        return { coordinates, distanceM: 4_000, ascentM: 0 };
+      },
+    };
+    // Pedem-se 5 voltas: sem o filtro, a volta curta entraria para preencher a lista.
+    const loops = await generateLoops(seaside, { ...request, count: 5 }, { random: () => 0 });
+    expect(loops.length).toBeGreaterThan(0);
+    for (const loop of loops) expect(loop.distanceM).toBeGreaterThan(40_000 * 0.75);
+  });
+
+  it('se nenhuma volta acerta na distância, devolve só a mais próxima', async () => {
+    const short: Router = {
+      route: async (points) => {
+        const coordinates = points.map(([lng, lat]) => [lng, lat, 0] as Coord3);
+        return { coordinates, distanceM: 5_000, ascentM: 0 };
+      },
+    };
+    await expect(generateLoops(short, request, { random: () => 0 })).resolves.toHaveLength(1);
+  });
+
+  it('aceita partidas a poucos metros da estrada', async () => {
+    const snapped: LngLat = [start[0], start[1] + 0.001]; // ~110 m
+    const ok = fakeRouter();
+    const router: Router = {
+      route: async (points, profile) => {
+        const result = await ok.route(points, profile);
+        return { ...result, coordinates: [[...snapped, 0] as Coord3, ...result.coordinates.slice(1)] };
+      },
+    };
+    await expect(generateLoops(router, request, { random: () => 0 })).resolves.not.toHaveLength(0);
+  });
+});
+
+describe('explainFailure', () => {
+  it('explica em português os erros conhecidos do BRouter', () => {
+    expect(explainFailure([new Error('Please, retry later!')])).toMatch(/ocupado/);
+    expect(explainFailure([new Error('operation killed by thread-priority-watchdog')])).toMatch(/ocupado/);
+    expect(explainFailure([new Error('O percurso usa um ferry.'), new Error('O percurso usa um ferry.')])).toMatch(/barco/);
+    expect(explainFailure([new Error('target island detected for section 0')])).toMatch(/outro ponto de partida/);
+    expect(explainFailure([])).toMatch(/outro ponto de partida/);
   });
 });
