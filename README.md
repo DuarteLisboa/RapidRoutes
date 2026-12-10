@@ -70,12 +70,15 @@ Os motores de routing sabem ir de A para B, mas não sabem fazer "uma volta de 4
 2. **Raio inicial.** O perímetro do polígono é `2·(n+1)·r·sin(π/(n+1))`. Como as estradas não são retas, divide-se ainda por um fator de tortuosidade (~1,3):
    `r = D / (2·(n+1)·sin(π/(n+1)) · 1,3)`
 3. **Ajuste iterativo.** Pede-se a rota ao BRouter. Se a distância real se afastar mais de 8% da pedida, o raio é corrigido proporcionalmente (`r ← r · D / L`) e tenta-se de novo, no máximo 3 vezes.
+   - **Sem ferries:** o pedido desliga-os (`profile:allow_ferries=0`) e, nos perfis que ignoram essa opção, uma rota com `route=ferry` é rejeitada.
+   - **Sem becos:** quando um ponto intermédio cai no mar ou num beco, o BRouter vai até à estrada mais próxima e volta pelo mesmo caminho. Esses troços são cortados (`server/src/loops/cleanRoute.ts`) e a distância e o desnível são ajustados.
+   - **Partida em terra:** o BRouter liga a partida à estrada mais próxima, mesmo a quilómetros. Se essa estrada ficar a mais de 500 m, o pedido é recusado com uma explicação. O mapa já recusa cliques na água (exceto pontes).
 4. **Várias direções.** O processo repete-se para 6 direções (com um desvio aleatório, para que "Gerar outras" dê resultados diferentes). Se uma direção falhar (por exemplo, um ponto no mar), tenta-se uma volta mais pequena.
 5. **Pontuação** (quanto mais baixa, melhor):
    `4 × erro de distância + 2 × troços repetidos + penalização de desnível`
    - **Troços repetidos:** o percurso é projetado numa grelha de ~15 m e conta-se o comprimento das arestas percorridas mais do que uma vez. Um "vai e volta" dá ~50%.
    - **Desnível:** em m/km, penalizado no modo "plano" ou quando falta no modo "com subidas".
-6. **Diversidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas.
+6. **Diversidade e qualidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas, tal como as que se afastam mais de 25% da distância pedida, desde que haja outras melhores.
 
 ## Termos e privacidade
 

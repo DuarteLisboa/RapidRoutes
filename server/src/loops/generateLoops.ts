@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { destination, type Coord3, type LngLat } from '../geo.js';
+import { destination, haversine, type Coord3, type LngLat } from '../geo.js';
+import { isTransient } from '../routing/brouter.js';
 import type { RouteResult, Router } from '../routing/types.js';
+import { cleanRoute } from './cleanRoute.js';
 import { ACTIVITIES, estimateTimeS, type Activity, type ElevationPreference } from './activities.js';
 import { overlapRatio, scoreLoop, similarity } from './scoring.js';
 
@@ -47,6 +49,22 @@ export interface GenerateOptions {
 export class NoLoopsError extends Error {
   override name = 'NoLoopsError';
 }
+
+/** Distância máxima entre o ponto escolhido e a estrada onde a volta começa. */
+export const MAX_START_OFFSET_M = 500;
+
+/** Erro de distância a partir do qual uma volta só é mostrada se não houver outra (0,25 = ±25%). */
+export const MAX_DISTANCE_ERROR = 0.25;
+
+/** A partida está longe de qualquer estrada (no mar, num rio...). Não vale a pena tentar outras direções. */
+class StartOffRoadError extends Error {
+  constructor(readonly offsetM: number) {
+    super('Partida longe de estradas.');
+  }
+}
+
+const formatOffset = (m: number) =>
+  m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 
 /** Rácio típico entre a distância por estrada e a distância em linha reta. */
 const ROAD_TORTUOSITY = 1.3;
@@ -103,7 +121,7 @@ async function loopInDirection(
     const points = [req.start, ...loopWaypoints(req.start, bearing, radius, opts.waypoints), req.start];
     let route: RouteResult;
     try {
-      route = await router.route(points, profile);
+      route = cleanRoute(await router.route(points, profile));
     } catch (err) {
       // Já temos uma volta razoável nesta direção: fica essa.
       if (best) return best;
@@ -112,6 +130,9 @@ async function loopInDirection(
       radius *= 0.7;
       continue;
     }
+    // O motor liga a partida à estrada mais próxima, mesmo que esteja a quilómetros.
+    const offsetM = haversine(req.start, route.coordinates[0]!);
+    if (offsetM > MAX_START_OFFSET_M) throw new StartOffRoadError(offsetM);
     if (!best || error(route) < error(best)) best = route;
     if (error(route) <= opts.tolerance || route.distanceM <= 0) break;
     // A distância cresce ~linearmente com o raio: corrige proporcionalmente.
@@ -144,13 +165,19 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
   const bearings = Array.from({ length: opts.directions }, (_, i) => (offset + (i * 360) / opts.directions) % 360);
 
   const errors: unknown[] = [];
+  let offRoad: StartOffRoadError | undefined;
   let done = 0;
   opts.onProgress(0, bearings.length);
   const routes = await mapWithConcurrency(bearings, opts.concurrency, async (bearing) => {
+    if (offRoad) {
+      opts.onProgress(++done, bearings.length);
+      return null;
+    }
     try {
       return { bearing, route: await loopInDirection(router, req, bearing, opts) };
     } catch (err) {
-      errors.push(err);
+      if (err instanceof StartOffRoadError) offRoad = err;
+      else errors.push(err);
       return null;
     } finally {
       opts.onProgress(++done, bearings.length);
@@ -179,17 +206,38 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     })
     .sort((a, b) => a.score - b.score);
 
+  if (offRoad) {
+    throw new NoLoopsError(
+      `A partida fica a ${formatOffset(offRoad.offsetM)} da estrada mais próxima (no mar ou num rio?). Escolhe um ponto em terra, junto a uma estrada ou caminho.`,
+    );
+  }
+
+  // Voltas muito longe da distância pedida (ex.: direções que dão para o mar) não interessam,
+  // a não ser que não haja melhor: nesse caso fica só a mais próxima.
+  const distanceError = (loop: Loop) => Math.abs(loop.distanceM - req.distanceM) / req.distanceM;
+  const close = candidates.filter((c) => distanceError(c) <= MAX_DISTANCE_ERROR);
+  const pool = close.length > 0 ? close : candidates.slice(0, 1);
+
   const picked: Loop[] = [];
-  for (const candidate of candidates) {
+  for (const candidate of pool) {
     if (picked.length >= req.count) break;
     if (picked.every((p) => similarity(p.coordinates, candidate.coordinates) < opts.maxSimilarity)) {
       picked.push(candidate);
     }
   }
 
-  if (picked.length === 0) {
-    const reason = errors[0] instanceof Error ? ` (${errors[0].message})` : '';
-    throw new NoLoopsError(`Não foi possível gerar voltas a partir deste ponto${reason}.`);
-  }
+  if (picked.length === 0) throw new NoLoopsError(explainFailure(errors));
   return picked;
+}
+
+/** Mensagem em português para quando nenhuma direção deu uma volta (o BRouter responde em inglês). */
+export function explainFailure(errors: unknown[]): string {
+  const messages = errors.map((e) => (e instanceof Error ? e.message : ''));
+  if (messages.some((m) => isTransient(new Error(m)))) {
+    return 'O servidor de rotas está ocupado neste momento. Tenta outra vez daqui a um minuto.';
+  }
+  if (messages.length > 0 && messages.every((m) => /ferry/i.test(m))) {
+    return 'Daqui só se consegue fazer uma volta atravessando de barco. Escolhe outro ponto de partida.';
+  }
+  return 'Não foi possível gerar voltas a partir deste ponto. Experimenta outro ponto de partida ou outra distância.';
 }
