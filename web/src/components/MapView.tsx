@@ -29,19 +29,21 @@ interface Props {
   selectedId: string | null;
   hoverPoint: LngLat | null;
   onPickStart: (point: LngLat) => void;
+  /** Clique em água (mar, rio, lago): não serve de partida. */
+  onPickWater: () => void;
   onSelect: (id: string) => void;
 }
 
-export function MapView({ start, loops, selectedId, hoverPoint, onPickStart, onSelect }: Props) {
+export function MapView({ start, loops, selectedId, hoverPoint, onPickStart, onPickWater, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
-  const callbacks = useRef({ onPickStart, onSelect });
+  const callbacks = useRef({ onPickStart, onPickWater, onSelect });
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    callbacks.current = { onPickStart, onSelect };
-  }, [onPickStart, onSelect]);
+    callbacks.current = { onPickStart, onPickWater, onSelect };
+  }, [onPickStart, onPickWater, onSelect]);
 
   // Criação do mapa (uma vez).
   useEffect(() => {
@@ -108,7 +110,14 @@ export function MapView({ start, loops, selectedId, hoverPoint, onPickStart, onS
           )
         : [];
       const id = hits[0]?.properties?.id;
-      if (typeof id === 'string') callbacks.current.onSelect(id);
+      if (typeof id === 'string') {
+        callbacks.current.onSelect(id);
+        return;
+      }
+      // Água sem estrada por cima (uma ponte conta como estrada).
+      const here = map.queryRenderedFeatures(e.point);
+      const onWater = here.some((f) => f.sourceLayer === 'water') && !here.some((f) => f.sourceLayer === 'transportation');
+      if (onWater) callbacks.current.onPickWater();
       else callbacks.current.onPickStart([e.lngLat.lng, e.lngLat.lat]);
     });
     map.on('mouseenter', 'loops-line', () => (map.getCanvas().style.cursor = 'pointer'));

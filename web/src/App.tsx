@@ -45,6 +45,10 @@ export function App() {
     setError(null);
   }, []);
 
+  const pickWater = useCallback(() => {
+    setError('Esse ponto fica na água. Escolhe um ponto em terra, junto a uma estrada ou caminho.');
+  }, []);
+
   const useMyLocation = () => {
     if (!navigator.geolocation) {
       setError('O teu browser não suporta geolocalização.');
@@ -235,6 +239,7 @@ export function App() {
           selectedId={selectedId}
           hoverPoint={hoverPoint}
           onPickStart={pickStart}
+          onPickWater={pickWater}
           onSelect={setSelectedId}
         />
         {!start && <div className="map-hint">Clica no mapa para escolher o ponto de partida</div>}
