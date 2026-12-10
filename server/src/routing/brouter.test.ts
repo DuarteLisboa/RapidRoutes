@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createBRouter } from './brouter.js';
+import { createBRouter, usesFerry } from './brouter.js';
 import { RoutingError } from './types.js';
 
 const geojson = {
@@ -30,6 +30,7 @@ describe('createBRouter', () => {
     const url = new URL(String((fetchImpl.mock.calls[0] as unknown[])[0]));
     expect(url.searchParams.get('profile')).toBe('fastbike');
     expect(url.searchParams.get('lonlats')).toBe('-9.139300,38.722300|-9.130000,38.730000');
+    expect(url.searchParams.get('profile:allow_ferries')).toBe('0');
   });
 
   it('repete pedidos quando o servidor está ocupado', async () => {
@@ -50,6 +51,27 @@ describe('createBRouter', () => {
     const error = await router.route(points, 'fastbike').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(RoutingError);
     expect((error as Error).message).toContain('target island');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+const header = ['Longitude', 'Latitude', 'Elevation', 'Distance', 'CostPerKm', 'ElevCost', 'TurnCost', 'NodeCost', 'InitialCost', 'WayTags', 'NodeTags', 'Time', 'Energy'];
+const row = (tags: string) => ['-9139300', '38722300', '61', '120', '1000', '0', '0', '0', '0', tags, '', '10', '100'];
+
+describe('ferries', () => {
+  it('deteta troços de ferry na tabela de mensagens', () => {
+    expect(usesFerry([header, row('highway=residential'), row('route=ferry motor_vehicle=yes')])).toBe(true);
+    expect(usesFerry([header, row('highway=residential surface=asphalt')])).toBe(false);
+    expect(usesFerry(undefined)).toBe(false);
+  });
+
+  it('rejeita percursos que usam ferry, sem repetir o pedido', async () => {
+    const withFerry = structuredClone(geojson);
+    (withFerry.features[0]!.properties as Record<string, unknown>).messages = [header, row('route=ferry')];
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(withFerry)));
+    const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });
+
+    await expect(router.route(points, 'gravel')).rejects.toThrow(/ferry/);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
