@@ -40,6 +40,19 @@ describe('limite de pedidos', () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
   });
+
+  it('não conta os pedidos inválidos', async () => {
+    const base = await start({ loopsRateLimit: { windowMs: 60_000, max: 1 } });
+    for (let i = 0; i < 3; i++) {
+      const res = await fetch(`${base}/api/loops`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await loopsRequest(base)).status).toBe(200);
+  });
 });
 
 describe('frontend em produção', () => {
@@ -58,13 +71,24 @@ describe('frontend em produção', () => {
     expect(asset.headers.get('cache-control')).toContain('immutable');
   });
 
-  it('devolve o index.html em rotas do site e 404 JSON em rotas /api desconhecidas', async () => {
+  it('devolve 404 em páginas inexistentes, e em JSON nas rotas /api desconhecidas', async () => {
     const base = await start({ staticDir });
-    expect(await (await fetch(`${base}/qualquer/pagina`)).text()).toContain('RapidRoutes');
+    for (const path of ['/qualquer/pagina', '/assets/antigo.js']) {
+      expect((await fetch(`${base}${path}`)).status).toBe(404);
+    }
 
     const missing = await fetch(`${base}/api/nao-existe`);
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'Não encontrado.' });
+  });
+
+  it('envia cabeçalhos de segurança e não abre a API a outros sites', async () => {
+    const base = await start({ staticDir });
+    const { headers } = await fetch(`${base}/`, { headers: { Origin: 'https://example.com' } });
+    expect(headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(headers.get('x-content-type-options')).toBe('nosniff');
+    expect(headers.get('access-control-allow-origin')).toBeNull();
+    expect(headers.get('x-powered-by')).toBeNull();
   });
 
   it('a API continua a funcionar com o frontend ativo', async () => {

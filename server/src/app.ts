@@ -1,8 +1,7 @@
-import cors from 'cors';
-import express from 'express';
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { LngLat } from './geo.js';
-import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
+import { generateLoops, NoLoopsError, type GenerateOptions, type LoopRequest } from './loops/generateLoops.js';
 import { rateLimit, type RateLimitOptions } from './rateLimit.js';
 import type { Router } from './routing/types.js';
 
@@ -18,6 +17,57 @@ const LoopRequestSchema = z.object({
   elevation: z.enum(['any', 'flat', 'hilly']).default('any'),
   count: z.number().int().min(1).max(5).default(3),
 });
+
+/** O mapa precisa dos mosaicos da OpenFreeMap, de um worker e de estilos inline (MapLibre). */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "connect-src 'self' https://tiles.openfreemap.org",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const securityHeaders: RequestHandler = (_req, res, next) => {
+  res.set({
+    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  next();
+};
+
+/** Valida o pedido antes do limite por IP, para que pedidos inválidos não gastem a quota. */
+const validateLoopRequest: RequestHandler = (req, res, next) => {
+  const parsed = LoopRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
+    return;
+  }
+  const { start, distanceKm, ...rest } = parsed.data;
+  res.locals.loopRequest = {
+    start: [start.lng, start.lat] as LngLat,
+    distanceM: distanceKm * 1000,
+    ...rest,
+  } satisfies LoopRequest;
+  next();
+};
+
+/** Erros em JSON (ex.: corpo malformado), em vez da página HTML do Express. */
+const jsonErrors: ErrorRequestHandler = (err: { status?: number }, _req, res, next) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const status = err.status ?? 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status < 500 ? 'Pedido inválido.' : 'Erro interno.' });
+};
 
 export interface AppOptions {
   generateOptions?: GenerateOptions;
@@ -40,21 +90,16 @@ export function createApp(
 ) {
   const app = express();
   if (trustProxy) app.set('trust proxy', 1);
-  app.use(cors());
+  app.disable('x-powered-by');
+  app.use(securityHeaders);
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  app.post('/api/loops', rateLimit(loopsRateLimit), async (req, res) => {
-    const parsed = LoopRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
-      return;
-    }
-    const { start, distanceKm, activity, elevation, count } = parsed.data;
-    const loopRequest = { start: [start.lng, start.lat] as LngLat, distanceM: distanceKm * 1000, activity, elevation, count };
+  app.post('/api/loops', validateLoopRequest, rateLimit(loopsRateLimit), async (req, res) => {
+    const loopRequest = res.locals.loopRequest as LoopRequest;
 
     // Se o cliente fechar a página, não vale a pena continuar a pedir rotas.
     const abort = new AbortController();
@@ -113,10 +158,20 @@ export function createApp(
         },
       }),
     );
-    app.get(/.*/, (_req, res) => {
-      res.sendFile('index.html', { root: staticDir });
-    });
   }
+
+  // As páginas do site usam o hash (#/termos), por isso qualquer outro caminho não existe.
+  app.use((_req, res) => {
+    res
+      .status(404)
+      .type('html')
+      .send(
+        '<!doctype html><html lang="pt-PT"><meta charset="utf-8"><title>Página não encontrada · RapidRoutes</title>' +
+          '<h1>Página não encontrada</h1><p><a href="/">Voltar ao RapidRoutes</a></p></html>',
+      );
+  });
+
+  app.use(jsonErrors);
 
   return app;
 }
