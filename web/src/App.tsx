@@ -16,12 +16,17 @@ import {
   type Loop,
 } from './types';
 
+/** Desvio da distância pedida a partir do qual se avisa o utilizador (o mesmo limite do servidor). */
+const DISTANCE_WARNING = 0.25;
+
 export function App() {
   const [activity, setActivity] = useState<Activity>('road');
   const [distanceKm, setDistanceKm] = useState(60);
   const [elevation, setElevation] = useState<ElevationPreference>('any');
   const [start, setStart] = useState<LngLat | null>(null);
   const [loops, setLoops] = useState<Loop[]>([]);
+  /** Opções com que as voltas atuais foram geradas (as do formulário podem já ter mudado). */
+  const [request, setRequest] = useState<{ activity: Activity; distanceKm: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverPoint, setHoverPoint] = useState<LngLat | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,14 +39,21 @@ export function App() {
   const option = ACTIVITY_OPTIONS.find((o) => o.id === activity)!;
   const selectedIndex = loops.findIndex((l) => l.id === selectedId);
   const selected = loops[selectedIndex];
+  const usedOption = ACTIVITY_OPTIONS.find((o) => o.id === request?.activity) ?? option;
+  const farFromRequest =
+    selected && request && Math.abs(selected.distanceM / 1000 / request.distanceKm - 1) > DISTANCE_WARNING;
 
   const changeActivity = (next: Activity) => {
     setActivity(next);
     setDistanceKm(ACTIVITY_OPTIONS.find((o) => o.id === next)!.defaultKm);
   };
 
+  // As voltas pertencem à partida anterior: saem do mapa (e cancela-se um cálculo a decorrer).
   const pickStart = useCallback((point: LngLat) => {
+    abortRef.current?.abort();
     setStart(point);
+    setLoops([]);
+    setSelectedId(null);
     setError(null);
   }, []);
 
@@ -86,7 +98,9 @@ export function App() {
           },
         },
       );
+      if (controller.signal.aborted) return;
       setLoops(result);
+      setRequest({ activity, distanceKm });
       setSelectedId(result[0]?.id ?? null);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError((err as Error).message);
@@ -208,14 +222,19 @@ export function App() {
 
             {selected && (
               <div className="details">
+                {farFromRequest && (
+                  <p className="warning" role="status">
+                    Não encontrámos uma volta de {request.distanceKm} km a partir daqui. Esta é a melhor alternativa.
+                  </p>
+                )}
                 <ElevationProfile coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
                 <p className="hint">
                   {Math.round(selected.overlap * 100)}% do percurso repete troços · tempo estimado{' '}
                   {formatDuration(selected.estimatedTimeS)}
                 </p>
                 <ExportPanel
-                  filename={`volta-${activity}-${Math.round(selected.distanceM / 1000)}km.gpx`}
-                  name={`Volta ${selectedIndex + 1} · ${option.label} ${formatKm(selected.distanceM)}`}
+                  filename={`volta-${usedOption.id}-${Math.round(selected.distanceM / 1000)}km.gpx`}
+                  name={`Volta ${selectedIndex + 1} · ${usedOption.label} ${formatKm(selected.distanceM)}`}
                   coordinates={selected.coordinates}
                 />
               </div>
