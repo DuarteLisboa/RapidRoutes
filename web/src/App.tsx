@@ -43,8 +43,12 @@ export function App() {
     setDistanceKm(ACTIVITY_OPTIONS.find((o) => o.id === next)!.defaultKm);
   };
 
+  // As voltas pertencem à partida anterior: saem do mapa (e cancela-se um cálculo a decorrer).
   const pickStart = useCallback((point: LngLat) => {
+    abortRef.current?.abort();
     setStart(point);
+    setLoops([]);
+    setSelectedId(null);
     setError(null);
   }, []);
 
@@ -89,6 +93,7 @@ export function App() {
           },
         },
       );
+      if (controller.signal.aborted) return;
       setLoops(result);
       setRequest({ activity, distanceKm });
       setSelectedId(result[0]?.id ?? null);
