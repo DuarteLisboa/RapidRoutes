@@ -13,7 +13,7 @@ Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera vári
 - Distância alvo e preferência de desnível (**indiferente / plano / com subidas**)
 - Partida com um clique no mapa ou a partir da localização GPS
 - Várias voltas alternativas, ordenadas por qualidade
-- Perfil de elevação interativo: ao passar o rato, o ponto aparece no mapa
+- Perfil de elevação interativo: ao percorrê-lo com o rato ou o dedo, o ponto aparece no mapa
 - Exportação em **GPX 1.1** e guias de importação para Strava, Garmin Connect e Komoot
 
 ![Perfil de elevação: ao passar o rato no km 13, o ponto correspondente aparece no mapa](docs/screenshots/elevation.png)
