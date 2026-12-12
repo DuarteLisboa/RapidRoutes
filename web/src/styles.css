@@ -252,6 +252,15 @@ input[type='range'] {
   font-size: 0.9rem;
 }
 
+.warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: #fff4e6;
+  color: #7a2e00;
+  font-size: 0.9rem;
+}
+
 /* Resultados */
 .results ul {
   display: flex;

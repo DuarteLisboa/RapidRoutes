@@ -16,6 +16,9 @@ import {
   type Loop,
 } from './types';
 
+/** Desvio da distância pedida a partir do qual se avisa o utilizador (o mesmo limite do servidor). */
+const DISTANCE_WARNING = 0.25;
+
 export function App() {
   const [activity, setActivity] = useState<Activity>('road');
   const [distanceKm, setDistanceKm] = useState(60);
@@ -37,6 +40,8 @@ export function App() {
   const selectedIndex = loops.findIndex((l) => l.id === selectedId);
   const selected = loops[selectedIndex];
   const usedOption = ACTIVITY_OPTIONS.find((o) => o.id === request?.activity) ?? option;
+  const farFromRequest =
+    selected && request && Math.abs(selected.distanceM / 1000 / request.distanceKm - 1) > DISTANCE_WARNING;
 
   const changeActivity = (next: Activity) => {
     setActivity(next);
@@ -217,6 +222,11 @@ export function App() {
 
             {selected && (
               <div className="details">
+                {farFromRequest && (
+                  <p className="warning" role="status">
+                    Não encontrámos uma volta de {request.distanceKm} km a partir daqui. Esta é a melhor alternativa.
+                  </p>
+                )}
                 <ElevationProfile coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
                 <p className="hint">
                   {Math.round(selected.overlap * 100)}% do percurso repete troços · tempo estimado{' '}
