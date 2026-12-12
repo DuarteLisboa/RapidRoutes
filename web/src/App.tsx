@@ -22,6 +22,8 @@ export function App() {
   const [elevation, setElevation] = useState<ElevationPreference>('any');
   const [start, setStart] = useState<LngLat | null>(null);
   const [loops, setLoops] = useState<Loop[]>([]);
+  /** Opções com que as voltas atuais foram geradas (as do formulário podem já ter mudado). */
+  const [request, setRequest] = useState<{ activity: Activity; distanceKm: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverPoint, setHoverPoint] = useState<LngLat | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,6 +36,7 @@ export function App() {
   const option = ACTIVITY_OPTIONS.find((o) => o.id === activity)!;
   const selectedIndex = loops.findIndex((l) => l.id === selectedId);
   const selected = loops[selectedIndex];
+  const usedOption = ACTIVITY_OPTIONS.find((o) => o.id === request?.activity) ?? option;
 
   const changeActivity = (next: Activity) => {
     setActivity(next);
@@ -87,6 +90,7 @@ export function App() {
         },
       );
       setLoops(result);
+      setRequest({ activity, distanceKm });
       setSelectedId(result[0]?.id ?? null);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError((err as Error).message);
@@ -214,8 +218,8 @@ export function App() {
                   {formatDuration(selected.estimatedTimeS)}
                 </p>
                 <ExportPanel
-                  filename={`volta-${activity}-${Math.round(selected.distanceM / 1000)}km.gpx`}
-                  name={`Volta ${selectedIndex + 1} · ${option.label} ${formatKm(selected.distanceM)}`}
+                  filename={`volta-${usedOption.id}-${Math.round(selected.distanceM / 1000)}km.gpx`}
+                  name={`Volta ${selectedIndex + 1} · ${usedOption.label} ${formatKm(selected.distanceM)}`}
                   coordinates={selected.coordinates}
                 />
               </div>
