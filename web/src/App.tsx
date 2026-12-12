@@ -227,7 +227,7 @@ export function App() {
                     Não encontrámos uma volta de {request.distanceKm} km a partir daqui. Esta é a melhor alternativa.
                   </p>
                 )}
-                <ElevationProfile coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
+                <ElevationProfile key={selected.id} coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
                 <p className="hint">
                   {Math.round(selected.overlap * 100)}% do percurso repete troços · tempo estimado{' '}
                   {formatDuration(selected.estimatedTimeS)}

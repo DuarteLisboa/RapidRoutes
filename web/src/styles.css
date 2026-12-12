@@ -329,6 +329,8 @@ input[type='range'] {
 .profile svg {
   display: block;
   cursor: crosshair;
+  /* Na horizontal percorre o perfil; na vertical continua a fazer scroll. */
+  touch-action: pan-y;
 }
 
 .profile-grid {
