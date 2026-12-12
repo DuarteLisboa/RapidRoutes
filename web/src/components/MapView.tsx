@@ -23,6 +23,23 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_CENTER: LngLat = [-9.1393, 38.7223]; // Lisboa
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
+/** Textos do mapa em português. */
+const LOCALE = {
+  'Map.Title': 'Mapa',
+  'NavigationControl.ZoomIn': 'Aproximar',
+  'NavigationControl.ZoomOut': 'Afastar',
+  'AttributionControl.ToggleAttribution': 'Mostrar ou esconder créditos',
+};
+
+/** O estilo dá prioridade aos nomes em inglês ("Lisbon"): usa os portugueses ou, sem eles, os locais. */
+function setPortugueseNames(map: MapLibreMap) {
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    if (!JSON.stringify(layer.layout?.['text-field'] ?? '').includes('name_en')) continue;
+    map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:pt'], ['get', 'name']]);
+  }
+}
+
 interface Props {
   start: LngLat | null;
   loops: Loop[];
@@ -52,11 +69,13 @@ export function MapView({ start, loops, selectedId, hoverPoint, onPickStart, onP
       style: STYLE_URL,
       center: DEFAULT_CENTER,
       zoom: 11,
+      locale: LOCALE,
     });
     mapRef.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
 
+    map.on('style.load', () => setPortugueseNames(map));
     map.on('load', () => {
       map.addSource('loops', { type: 'geojson', data: EMPTY });
       map.addSource('hover', { type: 'geojson', data: EMPTY });
