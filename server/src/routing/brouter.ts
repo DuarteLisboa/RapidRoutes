@@ -12,6 +12,26 @@ interface BRouterOptions {
   /** Novas tentativas em erros temporários (servidor ocupado, rede). */
   retries?: number;
   retryDelayMs?: number;
+  /** Pedidos simultâneos no total, somando todos os utilizadores. */
+  maxConcurrent?: number;
+}
+
+/** Deixa correr no máximo `max` tarefas ao mesmo tempo; as outras esperam pela sua vez. */
+function createLimiter(max: number) {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    // Quem sai passa a sua vaga diretamente ao próximo da fila.
+    if (active >= max) await new Promise<void>((resolve) => queue.push(resolve));
+    else active++;
+    try {
+      return await task();
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else active--;
+    }
+  };
 }
 
 /**
@@ -20,23 +40,32 @@ interface BRouterOptions {
  */
 export function createBRouter(
   baseUrl: string,
-  { fetchImpl = fetch, timeoutMs = 25_000, retries = 2, retryDelayMs = 600 }: BRouterOptions = {},
+  { fetchImpl = fetch, timeoutMs = 25_000, retries = 2, retryDelayMs = 600, maxConcurrent = 4 }: BRouterOptions = {},
 ): Router {
-  const routeOnce: Router['route'] = async (points, profile) => {
+  const limit = createLimiter(maxConcurrent);
+
+  const routeOnce: Router['route'] = async (points, profile, signal) => {
+    // O pedido pode ter sido cancelado enquanto esperava na fila.
+    signal?.throwIfAborted();
     const lonlats = points.map(([lng, lat]) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join('|');
     const params = new URLSearchParams({ lonlats, profile, alternativeidx: '0', format: 'geojson' });
     // Ferries não servem para treinar. Os perfis que têm esta variável deixam de os usar;
     // nos outros (ex.: gravel), a verificação abaixo rejeita a volta.
     params.set('profile:allow_ferries', '0');
 
+    const timeout = AbortSignal.timeout(timeoutMs);
     let res: Response;
     try {
-      res = await fetchImpl(`${baseUrl}?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+      res = await fetchImpl(`${baseUrl}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (err) {
       throw new RoutingError(`Não foi possível contactar o BRouter: ${(err as Error).message}`);
     }
 
     const text = await res.text();
+    // O código tem de ir na mensagem, mesmo que haja corpo, para o erro ser tratado como temporário.
+    if (res.status >= 500) {
+      throw new RoutingError(`BRouter respondeu HTTP ${res.status}: ${text.trim().slice(0, 150)}`);
+    }
     let json: { features?: BRouterFeature[] } | undefined;
     try {
       json = JSON.parse(text);
@@ -61,12 +90,12 @@ export function createBRouter(
   };
 
   return {
-    async route(points, profile) {
+    async route(points, profile, signal) {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await routeOnce(points, profile);
+          return await limit(() => routeOnce(points, profile, signal));
         } catch (err) {
-          if (attempt >= retries || !isTransient(err)) throw err;
+          if (signal?.aborted || attempt >= retries || !isTransient(err)) throw err;
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
         }
       }

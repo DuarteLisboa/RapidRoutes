@@ -8,7 +8,7 @@ export interface RouteResult {
 
 /** Qualquer motor de routing (BRouter, GraphHopper, OSRM...) que ligue uma lista de pontos. */
 export interface Router {
-  route(points: LngLat[], profile: string): Promise<RouteResult>;
+  route(points: LngLat[], profile: string, signal?: AbortSignal): Promise<RouteResult>;
 }
 
 export class RoutingError extends Error {

@@ -41,13 +41,47 @@ describe('POST /api/loops', () => {
     const res = await post({ start: { lat: 999, lng: 0 }, distanceKm: 20, activity: 'skate' });
     expect(res.status).toBe(400);
   });
+
+  it('para de pedir rotas quando o cliente se desliga', async () => {
+    let calls = 0;
+    const slow: Router = {
+      route: async (points) => {
+        calls++;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const coordinates = points.map(([lng, lat]) => [lng, lat, 0] as Coord3);
+        // Distância sempre errada, para cada direção precisar de várias tentativas.
+        return { coordinates, distanceM: pathLength(coordinates) * 2.5, ascentM: 0 };
+      },
+    };
+    const server = createApp(slow).listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const client = new AbortController();
+      setTimeout(() => client.abort(), 70);
+      await postNdjson(
+        `http://localhost:${(server.address() as AddressInfo).port}`,
+        { start: { lat: 38.72, lng: -9.14 }, distanceKm: 20, activity: 'run' },
+        client.signal,
+      )
+        .then((res) => res.text())
+        .catch(() => {});
+      const atDisconnect = calls;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Só podem acabar os pedidos que já estavam a decorrer (2 em paralelo).
+      expect(calls).toBeLessThanOrEqual(atDisconnect + 2);
+      expect(calls).toBeLessThan(12);
+    } finally {
+      server.close();
+    }
+  });
 });
 
-const postNdjson = (url: string, body: unknown) =>
+const postNdjson = (url: string, body: unknown, signal?: AbortSignal) =>
   fetch(`${url}/api/loops`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
     body: JSON.stringify(body),
+    signal,
   });
 
 const events = async (res: Response) =>
