@@ -1,9 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { fetchLoops, type Progress } from './api';
 import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
 import { GenerateButton } from './components/GenerateButton';
-import { MapView } from './components/MapView';
 import { Segmented } from './components/Segmented';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
@@ -16,6 +15,14 @@ import {
   type LngLat,
   type Loop,
 } from './types';
+
+// O mapa (MapLibre) é a parte mais pesada: carrega à parte, para o formulário aparecer logo.
+const MapView = lazy(() =>
+  import('./components/MapView').then(
+    (m) => ({ default: m.MapView }),
+    () => ({ default: () => <p className="map-unavailable">Não foi possível carregar o mapa. Recarrega a página.</p> }),
+  ),
+);
 
 /** Desvio da distância pedida a partir do qual se avisa o utilizador (o mesmo limite do servidor). */
 const DISTANCE_WARNING = 0.25;
@@ -223,15 +230,17 @@ export function App() {
       </aside>
 
       <main className="map-wrapper" inert={legalRoute !== null}>
-        <MapView
-          start={start}
-          loops={loops}
-          selectedId={selectedId}
-          hoverPoint={hoverPoint}
-          onPickStart={pickStart}
-          onPickWater={pickWater}
-          onSelect={setSelectedId}
-        />
+        <Suspense fallback={null}>
+          <MapView
+            start={start}
+            loops={loops}
+            selectedId={selectedId}
+            hoverPoint={hoverPoint}
+            onPickStart={pickStart}
+            onPickWater={pickWater}
+            onSelect={setSelectedId}
+          />
+        </Suspense>
         {!start && <div className={`map-hint ${error ? 'has-error' : ''}`}>Escolhe o ponto de partida no mapa</div>}
         {/* Só em ecrãs pequenos, onde o erro da barra lateral pode estar fora do ecrã (já é lido lá). */}
         {error && (

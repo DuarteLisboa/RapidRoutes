@@ -393,7 +393,8 @@ input[type='range'] {
   min-height: 0;
 }
 
-.map {
+/* Mais específico do que .maplibregl-map (position: relative), seja qual for a ordem do CSS. */
+.map-wrapper .map {
   position: absolute;
   inset: 0;
 }
@@ -413,6 +414,12 @@ input[type='range'] {
 
 .map-error {
   display: none;
+}
+
+.map-unavailable {
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .start-marker {
