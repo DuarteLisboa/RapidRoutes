@@ -56,6 +56,49 @@ export function removeSpurs(coords: Coord3[], { toleranceM = 12, minLengthM = 30
   return pts;
 }
 
+export interface DetourOptions {
+  /** Comprimento máximo de um desvio a cortar, em metros. */
+  maxLengthM?: number;
+  /** E também como fração do percurso, para não desfazer voltas curtas. */
+  maxShare?: number;
+}
+
+/**
+ * Remove os desvios que voltam ao mesmo cruzamento pouco depois: o percurso dá a volta a uma
+ * rotunda, sobe pela outra faixa, inverte a marcha e continua de onde estava. Acontece quando um
+ * ponto intermédio cai do lado "errado" de uma estrada, e só serve para somar quilómetros.
+ *
+ * Só conta passar exatamente no mesmo ponto: o BRouter usa os nós do OpenStreetMap, por isso os
+ * dois troços estão mesmo ligados (uma estrada que passa por cima de outra não partilha o nó).
+ */
+export function removeDetours(coords: Coord3[], { maxLengthM = 3000, maxShare = 0.2 }: DetourOptions = {}): Coord3[] {
+  const key = ([lng, lat]: Coord3) => `${lng.toFixed(6)},${lat.toFixed(6)}`;
+  const distances = [0];
+  for (let i = 1; i < coords.length; i++) distances.push(distances[i - 1]! + haversine(coords[i - 1]!, coords[i]!));
+  const limit = Math.min(maxLengthM, (distances.at(-1) ?? 0) * maxShare);
+
+  const visits = new Map<string, number[]>();
+  coords.forEach((c, i) => {
+    const list = visits.get(key(c));
+    if (list) list.push(i);
+    else visits.set(key(c), [i]);
+  });
+
+  const result: Coord3[] = [];
+  for (let i = 0; i < coords.length; i++) {
+    result.push(coords[i]!);
+    // Salta para a última passagem por este ponto dentro do limite, e repete a partir daí
+    // (pode haver vários desvios seguidos no mesmo cruzamento).
+    const sameSpot = visits.get(key(coords[i]!))!;
+    for (;;) {
+      const last = sameSpot.findLast((j) => distances[j]! - distances[i]! <= limit)!;
+      if (last <= i) break;
+      i = last;
+    }
+  }
+  return result;
+}
+
 /** Desnível positivo com histerese (ignora oscilações menores do que `thresholdM`). */
 export function climb(coords: Coord3[], thresholdM = 5): number {
   if (coords.length === 0) return 0;
@@ -73,12 +116,17 @@ export function climb(coords: Coord3[], thresholdM = 5): number {
 }
 
 /**
- * Limpa um percurso do motor de routing (remove os troços sem saída).
+ * Limpa um percurso do motor de routing (remove os troços sem saída e os desvios que voltam ao mesmo sítio).
  * A distância e o desnível do motor são ajustados na mesma proporção do que foi cortado,
  * para continuarem coerentes com os valores das outras voltas.
  */
 export function cleanRoute(route: RouteResult, options?: SpurOptions): RouteResult {
-  const coordinates = removeSpurs(route.coordinates, options);
+  // Cortar um desvio pode deixar à vista outro (ex.: um "vai e volta" com um laço na ponta).
+  let coordinates = route.coordinates;
+  for (let previous = Infinity; coordinates.length < previous; ) {
+    previous = coordinates.length;
+    coordinates = removeDetours(removeSpurs(coordinates, options));
+  }
   const before = pathLength(route.coordinates);
   const after = pathLength(coordinates);
   if (before <= 0 || after >= before - 1) return route;

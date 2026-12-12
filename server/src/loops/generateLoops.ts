@@ -58,6 +58,9 @@ export const MAX_START_OFFSET_M = 500;
 /** Erro de distância a partir do qual uma volta só é mostrada se não houver outra (0,25 = ±25%). */
 export const MAX_DISTANCE_ERROR = 0.25;
 
+/** Fração repetida a partir da qual uma volta só é mostrada se não houver outra. */
+export const MAX_OVERLAP = 0.15;
+
 /** A partida está longe de qualquer estrada (no mar, num rio...). Não vale a pena tentar outras direções. */
 class StartOffRoadError extends Error {
   constructor(readonly offsetM: number) {
@@ -220,7 +223,9 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
   // a não ser que não haja melhor: nesse caso fica só a mais próxima.
   const distanceError = (loop: Loop) => Math.abs(loop.distanceM - req.distanceM) / req.distanceM;
   const close = candidates.filter((c) => distanceError(c) <= MAX_DISTANCE_ERROR);
-  const pool = close.length > 0 ? close : candidates.slice(0, 1);
+  // O mesmo para as que passam demasiado pelos mesmos sítios.
+  const varied = close.filter((c) => c.overlap <= MAX_OVERLAP);
+  const pool = varied.length > 0 ? varied : close.length > 0 ? close : candidates.slice(0, 1);
 
   const picked: Loop[] = [];
   for (const candidate of pool) {
