@@ -1,5 +1,4 @@
-import cors from 'cors';
-import express from 'express';
+import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { LngLat } from './geo.js';
 import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
@@ -18,6 +17,30 @@ const LoopRequestSchema = z.object({
   elevation: z.enum(['any', 'flat', 'hilly']).default('any'),
   count: z.number().int().min(1).max(5).default(3),
 });
+
+/** O mapa precisa dos mosaicos da OpenFreeMap, de um worker e de estilos inline (MapLibre). */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "connect-src 'self' https://tiles.openfreemap.org",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const securityHeaders: RequestHandler = (_req, res, next) => {
+  res.set({
+    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  next();
+};
 
 export interface AppOptions {
   generateOptions?: GenerateOptions;
@@ -40,7 +63,8 @@ export function createApp(
 ) {
   const app = express();
   if (trustProxy) app.set('trust proxy', 1);
-  app.use(cors());
+  app.disable('x-powered-by');
+  app.use(securityHeaders);
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/api/health', (_req, res) => {

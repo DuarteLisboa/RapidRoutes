@@ -67,6 +67,15 @@ describe('frontend em produção', () => {
     expect(await missing.json()).toEqual({ error: 'Não encontrado.' });
   });
 
+  it('envia cabeçalhos de segurança e não abre a API a outros sites', async () => {
+    const base = await start({ staticDir });
+    const { headers } = await fetch(`${base}/`, { headers: { Origin: 'https://example.com' } });
+    expect(headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(headers.get('x-content-type-options')).toBe('nosniff');
+    expect(headers.get('access-control-allow-origin')).toBeNull();
+    expect(headers.get('x-powered-by')).toBeNull();
+  });
+
   it('a API continua a funcionar com o frontend ativo', async () => {
     const base = await start({ staticDir });
     expect(await (await fetch(`${base}/api/health`)).json()).toEqual({ ok: true });
