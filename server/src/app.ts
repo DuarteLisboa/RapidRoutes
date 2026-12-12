@@ -1,7 +1,7 @@
-import express, { type RequestHandler } from 'express';
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { LngLat } from './geo.js';
-import { generateLoops, NoLoopsError, type GenerateOptions } from './loops/generateLoops.js';
+import { generateLoops, NoLoopsError, type GenerateOptions, type LoopRequest } from './loops/generateLoops.js';
 import { rateLimit, type RateLimitOptions } from './rateLimit.js';
 import type { Router } from './routing/types.js';
 
@@ -42,6 +42,33 @@ const securityHeaders: RequestHandler = (_req, res, next) => {
   next();
 };
 
+/** Valida o pedido antes do limite por IP, para que pedidos inválidos não gastem a quota. */
+const validateLoopRequest: RequestHandler = (req, res, next) => {
+  const parsed = LoopRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
+    return;
+  }
+  const { start, distanceKm, ...rest } = parsed.data;
+  res.locals.loopRequest = {
+    start: [start.lng, start.lat] as LngLat,
+    distanceM: distanceKm * 1000,
+    ...rest,
+  } satisfies LoopRequest;
+  next();
+};
+
+/** Erros em JSON (ex.: corpo malformado), em vez da página HTML do Express. */
+const jsonErrors: ErrorRequestHandler = (err: { status?: number }, _req, res, next) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const status = err.status ?? 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status < 500 ? 'Pedido inválido.' : 'Erro interno.' });
+};
+
 export interface AppOptions {
   generateOptions?: GenerateOptions;
   /** Pasta do frontend compilado (web/dist). Se indicada, a API também serve o site. */
@@ -71,14 +98,8 @@ export function createApp(
     res.json({ ok: true });
   });
 
-  app.post('/api/loops', rateLimit(loopsRateLimit), async (req, res) => {
-    const parsed = LoopRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Pedido inválido.', details: parsed.error.issues });
-      return;
-    }
-    const { start, distanceKm, activity, elevation, count } = parsed.data;
-    const loopRequest = { start: [start.lng, start.lat] as LngLat, distanceM: distanceKm * 1000, activity, elevation, count };
+  app.post('/api/loops', validateLoopRequest, rateLimit(loopsRateLimit), async (req, res) => {
+    const loopRequest = res.locals.loopRequest as LoopRequest;
 
     // Se o cliente fechar a página, não vale a pena continuar a pedir rotas.
     const abort = new AbortController();
@@ -149,6 +170,8 @@ export function createApp(
           '<h1>Página não encontrada</h1><p><a href="/">Voltar ao RapidRoutes</a></p></html>',
       );
   });
+
+  app.use(jsonErrors);
 
   return app;
 }

@@ -42,6 +42,16 @@ describe('POST /api/loops', () => {
     expect(res.status).toBe(400);
   });
 
+  it('responde em JSON quando o corpo está malformado', async () => {
+    const res = await fetch(`${baseUrl}/api/loops`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{mau',
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Pedido inválido.' });
+  });
+
   it('para de pedir rotas quando o cliente se desliga', async () => {
     let calls = 0;
     const slow: Router = {

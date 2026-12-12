@@ -40,6 +40,19 @@ describe('limite de pedidos', () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
   });
+
+  it('não conta os pedidos inválidos', async () => {
+    const base = await start({ loopsRateLimit: { windowMs: 60_000, max: 1 } });
+    for (let i = 0; i < 3; i++) {
+      const res = await fetch(`${base}/api/loops`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await loopsRequest(base)).status).toBe(200);
+  });
 });
 
 describe('frontend em produção', () => {
