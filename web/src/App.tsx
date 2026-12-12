@@ -4,6 +4,7 @@ import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
 import { GenerateButton } from './components/GenerateButton';
 import { MapView } from './components/MapView';
+import { Segmented } from './components/Segmented';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
 import {
@@ -124,22 +125,7 @@ export function App() {
           </a>
         </header>
 
-        <section className="field">
-          <span className="field-label" id="activity-label">Atividade</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="activity-label">
-            {ACTIVITY_OPTIONS.map((o) => (
-              <button
-                key={o.id}
-                role="radio"
-                aria-checked={activity === o.id}
-                className={activity === o.id ? 'active' : ''}
-                onClick={() => changeActivity(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <Segmented label="Atividade" options={ACTIVITY_OPTIONS} value={activity} onChange={changeActivity} />
 
         <section className="field">
           <label className="field-label" htmlFor="distance">
@@ -156,22 +142,7 @@ export function App() {
           />
         </section>
 
-        <section className="field">
-          <span className="field-label" id="elevation-label">Desnível</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="elevation-label">
-            {ELEVATION_OPTIONS.map((o) => (
-              <button
-                key={o.id}
-                role="radio"
-                aria-checked={elevation === o.id}
-                className={elevation === o.id ? 'active' : ''}
-                onClick={() => setElevation(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <Segmented label="Desnível" options={ELEVATION_OPTIONS} value={elevation} onChange={setElevation} />
 
         <section className="field">
           <span className="field-label">Partida</span>
