@@ -44,6 +44,17 @@ describe('createBRouter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('repete os erros 5xx que trazem uma página HTML', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html><h1>502 Bad Gateway</h1></html>', { status: 502 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(geojson)));
+    const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });
+
+    await expect(router.route(points, 'fastbike')).resolves.toMatchObject({ distanceM: 5835 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it('não repete erros definitivos e expõe a mensagem do BRouter', async () => {
     const fetchImpl = vi.fn(async () => new Response('target island detected for section 0', { status: 400 }));
     const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });

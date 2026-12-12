@@ -37,6 +37,10 @@ export function createBRouter(
     }
 
     const text = await res.text();
+    // O código tem de ir na mensagem, mesmo que haja corpo, para o erro ser tratado como temporário.
+    if (res.status >= 500) {
+      throw new RoutingError(`BRouter respondeu HTTP ${res.status}: ${text.trim().slice(0, 150)}`);
+    }
     let json: { features?: BRouterFeature[] } | undefined;
     try {
       json = JSON.parse(text);
