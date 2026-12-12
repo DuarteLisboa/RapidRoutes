@@ -44,7 +44,7 @@ O motor de routing fica atrás de uma interface `Router` (`server/src/routing/ty
 
 As alternativas tinham custos: o OSRM é muito rápido, mas não devolve elevação e os perfis ficam fixos no pré-processamento dos dados; as APIs alojadas do GraphHopper e do OpenRouteService pedem chave e têm quotas; a Google não tem perfis de bicicleta de estrada ou gravel, nem dados de elevação no mesmo pedido.
 
-**O preço de usar o servidor público.** O brouter.de é gratuito, mas partilhado: por vezes demora ou corta pedidos longos. Por isso o cliente (`server/src/routing/brouter.ts`) repete os pedidos que falham por erros temporários (timeout, watchdog, HTTP 5xx), o gerador faz no máximo 2 pedidos em paralelo (4 no total, somando todos os utilizadores), e a API limita cada IP a 6 gerações por minuto. Se uma direção falha, guarda-se a melhor tentativa em vez de desistir de tudo.
+**O preço de usar o servidor público.** O brouter.de é gratuito, mas partilhado: por vezes demora ou corta pedidos longos. Por isso o cliente (`server/src/routing/brouter.ts`) repete os pedidos que falham por erros temporários (timeout, watchdog, HTTP 5xx), o gerador faz no máximo 2 pedidos em paralelo (4 no total, somando todos os utilizadores), a geração para se o utilizador fechar a página, e a API limita cada IP a 6 gerações por minuto. Se uma direção falha, guarda-se a melhor tentativa em vez de desistir de tudo.
 
 **Gerar voltas no servidor, não no browser.** Cada geração faz até ~18 pedidos ao BRouter. No servidor, o frontend faz um único pedido, as repetições e o paralelismo ficam escondidos, o limite de pedidos protege o BRouter, e trocar de motor de routing não mexe no frontend.
 

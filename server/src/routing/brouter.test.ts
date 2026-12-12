@@ -73,6 +73,14 @@ describe('createBRouter', () => {
     expect(peak).toBe(2);
   });
 
+  it('não faz nem repete pedidos cancelados', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(geojson)));
+    const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });
+
+    await expect(router.route(points, 'fastbike', AbortSignal.abort())).rejects.toThrow();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('não repete erros definitivos e expõe a mensagem do BRouter', async () => {
     const fetchImpl = vi.fn(async () => new Response('target island detected for section 0', { status: 400 }));
     const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });

@@ -44,16 +44,19 @@ export function createBRouter(
 ): Router {
   const limit = createLimiter(maxConcurrent);
 
-  const routeOnce: Router['route'] = async (points, profile) => {
+  const routeOnce: Router['route'] = async (points, profile, signal) => {
+    // O pedido pode ter sido cancelado enquanto esperava na fila.
+    signal?.throwIfAborted();
     const lonlats = points.map(([lng, lat]) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join('|');
     const params = new URLSearchParams({ lonlats, profile, alternativeidx: '0', format: 'geojson' });
     // Ferries não servem para treinar. Os perfis que têm esta variável deixam de os usar;
     // nos outros (ex.: gravel), a verificação abaixo rejeita a volta.
     params.set('profile:allow_ferries', '0');
 
+    const timeout = AbortSignal.timeout(timeoutMs);
     let res: Response;
     try {
-      res = await fetchImpl(`${baseUrl}?${params}`, { signal: AbortSignal.timeout(timeoutMs) });
+      res = await fetchImpl(`${baseUrl}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     } catch (err) {
       throw new RoutingError(`Não foi possível contactar o BRouter: ${(err as Error).message}`);
     }
@@ -87,12 +90,12 @@ export function createBRouter(
   };
 
   return {
-    async route(points, profile) {
+    async route(points, profile, signal) {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await limit(() => routeOnce(points, profile));
+          return await limit(() => routeOnce(points, profile, signal));
         } catch (err) {
-          if (attempt >= retries || !isTransient(err)) throw err;
+          if (signal?.aborted || attempt >= retries || !isTransient(err)) throw err;
           await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
         }
       }

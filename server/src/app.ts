@@ -56,6 +56,10 @@ export function createApp(
     const { start, distanceKm, activity, elevation, count } = parsed.data;
     const loopRequest = { start: [start.lng, start.lat] as LngLat, distanceM: distanceKm * 1000, activity, elevation, count };
 
+    // Se o cliente fechar a página, não vale a pena continuar a pedir rotas.
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+
     const failure = (err: unknown) => {
       if (err instanceof NoLoopsError) return { status: 422, error: err.message };
       console.error(err);
@@ -75,6 +79,7 @@ export function createApp(
       try {
         const loops = await generateLoops(router, loopRequest, {
           ...generateOptions,
+          signal: abort.signal,
           onProgress: (done, total) => send({ type: 'progress', done, total }),
         });
         send({ type: 'result', loops });
@@ -86,7 +91,7 @@ export function createApp(
     }
 
     try {
-      const loops = await generateLoops(router, loopRequest, generateOptions);
+      const loops = await generateLoops(router, loopRequest, { ...generateOptions, signal: abort.signal });
       res.json({ loops });
     } catch (err) {
       const { status, error } = failure(err);

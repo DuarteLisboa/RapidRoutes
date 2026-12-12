@@ -42,6 +42,8 @@ export interface GenerateOptions {
   /** Voltas com semelhança acima disto são consideradas duplicadas. */
   maxSimilarity?: number;
   random?: () => number;
+  /** Cancela a geração (ex.: o cliente fechou a página). */
+  signal?: AbortSignal;
   /** Chamado sempre que uma direção termina (com ou sem volta). */
   onProgress?: (done: number, total: number) => void;
 }
@@ -118,10 +120,11 @@ async function loopInDirection(
   let lastError: unknown;
 
   for (let i = 0; i < opts.maxIterations; i++) {
+    opts.signal.throwIfAborted();
     const points = [req.start, ...loopWaypoints(req.start, bearing, radius, opts.waypoints), req.start];
     let route: RouteResult;
     try {
-      route = cleanRoute(await router.route(points, profile));
+      route = cleanRoute(await router.route(points, profile, opts.signal));
     } catch (err) {
       // Já temos uma volta razoável nesta direção: fica essa.
       if (best) return best;
@@ -157,6 +160,7 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     concurrency: 2,
     maxSimilarity: 0.6,
     random: Math.random,
+    signal: new AbortController().signal,
     onProgress: () => {},
     ...options,
   };
