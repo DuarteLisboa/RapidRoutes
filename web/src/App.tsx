@@ -177,7 +177,7 @@ export function App() {
           <span className="field-label">Partida</span>
           <div className="start-row">
             <span className={start ? 'start-value' : 'start-value muted'}>
-              {start ? formatCoords(start[1], start[0]) : 'Clica no mapa para escolher'}
+              {start ? formatCoords(start[1], start[0]) : 'Escolhe um ponto no mapa'}
             </span>
             <button className="link-button" onClick={useMyLocation} disabled={locating}>
               {locating ? 'A localizar…' : 'Usar a minha localização'}
@@ -261,7 +261,13 @@ export function App() {
           onPickWater={pickWater}
           onSelect={setSelectedId}
         />
-        {!start && <div className="map-hint">Clica no mapa para escolher o ponto de partida</div>}
+        {!start && <div className={`map-hint ${error ? 'has-error' : ''}`}>Escolhe o ponto de partida no mapa</div>}
+        {/* Só em ecrãs pequenos, onde o erro da barra lateral pode estar fora do ecrã (já é lido lá). */}
+        {error && (
+          <div className="map-error" aria-hidden="true">
+            {error}
+          </div>
+        )}
       </main>
 
       {legalRoute && <LegalPage route={legalRoute} />}
