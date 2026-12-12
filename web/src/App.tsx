@@ -113,7 +113,7 @@ export function App() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
+      <aside className="sidebar" inert={legalRoute !== null}>
         <header>
           {/* Link para a página inicial: recarrega a app e volta ao estado inicial. */}
           <a className="brand" href="/" title="Recomeçar">
@@ -222,7 +222,7 @@ export function App() {
         </footer>
       </aside>
 
-      <main className="map-wrapper">
+      <main className="map-wrapper" inert={legalRoute !== null}>
         <MapView
           start={start}
           loops={loops}
