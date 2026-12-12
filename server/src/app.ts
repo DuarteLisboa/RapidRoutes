@@ -137,10 +137,18 @@ export function createApp(
         },
       }),
     );
-    app.get(/.*/, (_req, res) => {
-      res.sendFile('index.html', { root: staticDir });
-    });
   }
+
+  // As páginas do site usam o hash (#/termos), por isso qualquer outro caminho não existe.
+  app.use((_req, res) => {
+    res
+      .status(404)
+      .type('html')
+      .send(
+        '<!doctype html><html lang="pt-PT"><meta charset="utf-8"><title>Página não encontrada · RapidRoutes</title>' +
+          '<h1>Página não encontrada</h1><p><a href="/">Voltar ao RapidRoutes</a></p></html>',
+      );
+  });
 
   return app;
 }

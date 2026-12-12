@@ -58,9 +58,11 @@ describe('frontend em produção', () => {
     expect(asset.headers.get('cache-control')).toContain('immutable');
   });
 
-  it('devolve o index.html em rotas do site e 404 JSON em rotas /api desconhecidas', async () => {
+  it('devolve 404 em páginas inexistentes, e em JSON nas rotas /api desconhecidas', async () => {
     const base = await start({ staticDir });
-    expect(await (await fetch(`${base}/qualquer/pagina`)).text()).toContain('RapidRoutes');
+    for (const path of ['/qualquer/pagina', '/assets/antigo.js']) {
+      expect((await fetch(`${base}${path}`)).status).toBe(404);
+    }
 
     const missing = await fetch(`${base}/api/nao-existe`);
     expect(missing.status).toBe(404);
