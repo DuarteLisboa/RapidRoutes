@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { destination, haversine, type Coord3, type LngLat } from '../geo.js';
 import { isTransient } from '../routing/brouter.js';
 import type { RouteResult, Router } from '../routing/types.js';
-import { cleanRoute } from './cleanRoute.js';
+import { cleanRoute, unpavedShare } from './cleanRoute.js';
 import { ACTIVITIES, estimateTimeS, type Activity, type ElevationPreference } from './activities.js';
 import { overlapRatio, scoreLoop, similarity } from './scoring.js';
 
@@ -26,6 +26,8 @@ export interface Loop {
   score: number;
   /** Direção geral da volta, em graus (0 = norte). */
   bearing: number;
+  /** Fração do percurso em terra (0–1), se o motor de routing indicar o piso. */
+  unpavedShare?: number;
 }
 
 export interface GenerateOptions {
@@ -195,10 +197,12 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     .filter((r): r is NonNullable<typeof r> => r !== null)
     .map(({ bearing, route }) => {
       const overlap = overlapRatio(route.coordinates);
+      const unpaved = unpavedShare(route);
       const score = scoreLoop(
-        { distanceM: route.distanceM, ascentM: route.ascentM, overlap },
+        { distanceM: route.distanceM, ascentM: route.ascentM, overlap, unpavedShare: unpaved },
         req.distanceM,
         req.elevation,
+        ACTIVITIES[req.activity].unpavedPenalty,
       );
       return {
         id: randomUUID(),
@@ -209,6 +213,7 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
         overlap,
         score,
         bearing: Math.round(bearing),
+        ...(unpaved === undefined ? {} : { unpavedShare: Math.round(unpaved * 1000) / 1000 }),
       };
     })
     .sort((a, b) => a.score - b.score);

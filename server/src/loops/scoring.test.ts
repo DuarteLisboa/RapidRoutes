@@ -42,6 +42,15 @@ describe('scoreLoop', () => {
     expect(scoreLoop({ ...base, overlap: 0.3 }, 30_000, 'any')).toBeGreaterThan(perfect);
   });
 
+  it('penaliza a terra conforme o peso da atividade', () => {
+    const dirt = { ...base, unpavedShare: 0.1 };
+    expect(scoreLoop(dirt, 30_000, 'any', 6)).toBeGreaterThan(scoreLoop(base, 30_000, 'any', 6));
+    // Em gravel/BTT o peso é 0: a terra não conta.
+    expect(scoreLoop(dirt, 30_000, 'any', 0)).toBe(scoreLoop(base, 30_000, 'any', 0));
+    // Na estrada, 10% de terra pesa mais do que falhar a distância em 10%.
+    expect(scoreLoop(dirt, 30_000, 'any', 6)).toBeGreaterThan(scoreLoop({ ...base, distanceM: 33_000 }, 30_000, 'any', 6));
+  });
+
   it('respeita a preferência de desnível', () => {
     const flat = { ...base, ascentM: 50 };
     const hilly = { ...base, ascentM: 900 };

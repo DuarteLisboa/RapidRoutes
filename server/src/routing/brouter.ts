@@ -1,4 +1,5 @@
 import type { Coord3 } from '../geo.js';
+import { surfaceFlags } from './surface.js';
 import { RoutingError, type Router } from './types.js';
 
 interface BRouterFeature {
@@ -82,10 +83,13 @@ export function createBRouter(
       throw new RoutingError('O percurso usa um ferry.');
     }
 
+    const coordinates = coords.map((c) => [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0] as Coord3);
+    const unpaved = surfaceFlags(coordinates, feature.properties?.['messages']);
     return {
-      coordinates: coords.map((c) => [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0] as Coord3),
+      coordinates,
       distanceM: Number(feature.properties?.['track-length'] ?? 0),
       ascentM: Number(feature.properties?.['filtered ascend'] ?? 0),
+      ...(unpaved ? { unpaved } : {}),
     };
   };
 

@@ -5,7 +5,7 @@ import { ExportPanel } from './components/ExportPanel';
 import { GenerateButton } from './components/GenerateButton';
 import { Segmented } from './components/Segmented';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
-import { formatCoords, formatDuration, formatKm, formatMeters } from './lib/format';
+import { formatCoords, formatDuration, formatKm, formatMeters, formatUnpaved } from './lib/format';
 import {
   ACTIVITY_OPTIONS,
   ELEVATION_OPTIONS,
@@ -192,6 +192,11 @@ export function App() {
                       <span>{formatKm(loop.distanceM)}</span>
                       <span>↗ {formatMeters(loop.ascentM)}</span>
                       <span>{formatDuration(loop.estimatedTimeS)}</span>
+                      {formatUnpaved(loop.unpavedShare) && (
+                        <span className="unpaved" title="Parte do percurso em terra, caminhos agrícolas ou trilhos">
+                          {formatUnpaved(loop.unpavedShare)}
+                        </span>
+                      )}
                     </span>
                   </button>
                 </li>
@@ -207,8 +212,9 @@ export function App() {
                 )}
                 <ElevationProfile key={selected.id} coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
                 <p className="hint">
-                  {Math.round(selected.overlap * 100)}% do percurso repete troços · tempo estimado{' '}
-                  {formatDuration(selected.estimatedTimeS)}
+                  {Math.round(selected.overlap * 100)}% do percurso repete troços ·{' '}
+                  {selected.unpavedShare !== undefined && `${Math.round(selected.unpavedShare * 100)}% em terra · `}
+                  tempo estimado {formatDuration(selected.estimatedTimeS)}
                 </p>
                 <ExportPanel
                   filename={`volta-${usedOption.id}-${Math.round(selected.distanceM / 1000)}km.gpx`}
