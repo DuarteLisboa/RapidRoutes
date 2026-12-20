@@ -13,6 +13,8 @@ export interface Loop {
   overlap: number;
   score: number;
   bearing: number;
+  /** Fração do percurso em terra ou trilhos (0–1), se conhecida. */
+  unpavedShare?: number;
 }
 
 export interface LoopRequest {

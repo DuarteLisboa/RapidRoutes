@@ -299,10 +299,15 @@ input[type='range'] {
 
 .loop-stats {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   color: var(--muted);
   font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
+}
+
+.loop-stats .unpaved {
+  color: #8a5a00;
 }
 
 .details {

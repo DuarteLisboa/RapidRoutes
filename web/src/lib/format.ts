@@ -15,3 +15,10 @@ export function formatDuration(seconds: number): string {
 export function formatCoords(lat: number, lng: number): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
+
+/** "12% terra", ou null se a volta for (quase) toda pavimentada ou o piso não for conhecido. */
+export function formatUnpaved(share: number | undefined): string | null {
+  if (share === undefined) return null;
+  const percent = Math.round(share * 100);
+  return percent >= 1 ? `${percent}% terra` : null;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatKm } from './format';
+import { formatDuration, formatKm, formatUnpaved } from './format';
 import { computeProfile, nearestByDistance } from './geo';
 import { toGpx } from './gpx';
 import { progressValue } from './progress';
@@ -62,5 +62,13 @@ describe('progressValue', () => {
   it('assume 6 direções enquanto o total não é conhecido', () => {
     expect(progressValue(0, 0, 60_000)).toBeLessThan(1 / 6);
     expect(progressValue(0, 0, 60_000)).toBeGreaterThan(0);
+  });
+});
+
+describe('formatUnpaved', () => {
+  it('mostra a percentagem só quando há terra', () => {
+    expect(formatUnpaved(0.124)).toBe('12% terra');
+    expect(formatUnpaved(0.004)).toBeNull();
+    expect(formatUnpaved(undefined)).toBeNull();
   });
 });
