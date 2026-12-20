@@ -75,9 +75,10 @@ Os motores de routing sabem ir de A para B, mas não sabem fazer "uma volta de 4
    - **Partida em terra:** o BRouter liga a partida à estrada mais próxima, mesmo a quilómetros. Se essa estrada ficar a mais de 500 m, o pedido é recusado com uma explicação. O mapa já recusa cliques na água (exceto pontes).
 4. **Várias direções.** O processo repete-se para 6 direções (com um desvio aleatório, para que "Gerar outras" dê resultados diferentes). Se uma direção falhar (por exemplo, um ponto no mar), tenta-se uma volta mais pequena.
 5. **Pontuação** (quanto mais baixa, melhor):
-   `4 × erro de distância + 2 × troços repetidos + penalização de desnível`
+   `4 × erro de distância + 2 × troços repetidos + penalização de desnível + peso × fração em terra`
    - **Troços repetidos:** o percurso é projetado numa grelha de ~15 m e conta-se o comprimento das arestas percorridas mais do que uma vez. Um "vai e volta" dá ~50%.
    - **Desnível:** em m/km, penalizado no modo "plano" ou quando falta no modo "com subidas".
+   - **Piso:** o BRouter devolve as etiquetas OSM de cada troço; `surface` e o tipo de caminho (`track`, `path`) dizem se é de terra (`server/src/routing/surface.ts`). O peso depende da atividade: 6 em Estrada, 1,5 em Corrida e 0 em Gravel e BTT, onde a terra é o objetivo. Cada volta mostra a percentagem em terra.
 6. **Diversidade e qualidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas, tal como as que se afastam mais de 25% da distância pedida, desde que haja outras melhores.
 
 ## Termos e privacidade
