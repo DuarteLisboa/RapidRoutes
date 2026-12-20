@@ -54,6 +54,8 @@ export function MapView({ start, loops, selectedId, hoverPoint, onPickStart, onP
       zoom: 11,
     });
     mapRef.current = map;
+    // Touchpad: o zoom por omissão (1/100) é demasiado sensível. A roda do rato fica igual.
+    map.scrollZoom.setZoomRate(1 / 200);
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
 
