@@ -48,13 +48,17 @@ export interface ScoreInput {
   distanceM: number;
   ascentM: number;
   overlap: number;
+  /** Fração do percurso em terra (0–1), se conhecida. */
+  unpavedShare?: number;
 }
 
 /** Pontuação de uma volta candidata: quanto mais baixa, melhor. */
 export function scoreLoop(
-  { distanceM, ascentM, overlap }: ScoreInput,
+  { distanceM, ascentM, overlap, unpavedShare = 0 }: ScoreInput,
   targetM: number,
   elevation: ElevationPreference,
+  /** Peso da terra: depende da atividade (ver `ACTIVITIES`). */
+  unpavedPenalty = 0,
 ): number {
   const distanceError = Math.abs(distanceM - targetM) / targetM;
   const ascentPerKm = distanceM > 0 ? ascentM / (distanceM / 1000) : 0;
@@ -63,5 +67,5 @@ export function scoreLoop(
   if (elevation === 'flat') elevationPenalty = ascentPerKm / 15;
   if (elevation === 'hilly') elevationPenalty = Math.max(0, 1 - ascentPerKm / 20);
 
-  return distanceError * 4 + overlap * 2 + elevationPenalty;
+  return distanceError * 4 + overlap * 2 + elevationPenalty + unpavedShare * unpavedPenalty;
 }

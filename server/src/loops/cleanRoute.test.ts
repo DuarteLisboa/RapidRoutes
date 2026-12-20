@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { destination, pathLength, type Coord3, type LngLat } from '../geo.js';
-import { cleanRoute, climb, removeSpurs } from './cleanRoute.js';
+import { cleanRoute, climb, removeSpurs, unpavedShare } from './cleanRoute.js';
 
 /** Caminho reto a partir de `from`, na direção `bearing`, com um ponto a cada `stepM`. */
 const line = (from: LngLat, bearing: number, lengthM: number, stepM = 20): Coord3[] =>
@@ -65,5 +65,26 @@ describe('cleanRoute', () => {
   it('devolve o mesmo percurso quando não há nada a cortar', () => {
     const route = { coordinates: [...north, ...east], distanceM: 2000, ascentM: 10 };
     expect(cleanRoute(route)).toBe(route);
+  });
+});
+
+describe('piso', () => {
+  it('calcula a fração em terra pela distância de cada troço', () => {
+    const coordinates = line(start, 0, 1000, 100); // 10 troços de 100 m
+    const unpaved = coordinates.map((_, i) => i > 7); // os 3 últimos troços são de terra
+    expect(unpavedShare({ coordinates, unpaved })).toBeCloseTo(0.3, 2);
+    expect(unpavedShare({ coordinates })).toBeUndefined();
+  });
+
+  it('o corte de um beco de terra leva também o piso desse beco', () => {
+    const coordinates = [...north, ...spurOut, ...spurBack, ...east];
+    const inSpur = (i: number) => i >= north.length && i < north.length + spurOut.length + spurBack.length - 1;
+    const unpaved = coordinates.map((_, i) => inSpur(i));
+    const before = unpavedShare({ coordinates, unpaved })!;
+    const cleaned = cleanRoute({ coordinates, distanceM: 2600, ascentM: 0, unpaved });
+
+    expect(before).toBeGreaterThan(0.2);
+    expect(cleaned.unpaved).toHaveLength(cleaned.coordinates.length);
+    expect(unpavedShare(cleaned)).toBe(0);
   });
 });
