@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { formatKm, formatMeters } from '../lib/format';
 import { computeProfile, nearestByDistance } from '../lib/geo';
 import type { Coord3, LngLat } from '../types';
@@ -25,6 +25,9 @@ export function ElevationProfile({ coordinates, color, onHover }: Props) {
     return () => observer.disconnect();
   }, []);
 
+  // Ao trocar de volta, o ponto da anterior sai do mapa.
+  useEffect(() => () => onHover(null), [onHover]);
+
   const profile = useMemo(() => computeProfile(coordinates), [coordinates]);
   const totalM = profile.at(-1)?.distanceM ?? 0;
 
@@ -45,7 +48,7 @@ export function ElevationProfile({ coordinates, color, onHover }: Props) {
   const area = `${line}L${x(totalM).toFixed(1)},${PAD.top + innerH}L${PAD.left},${PAD.top + innerH}Z`;
   const ticks = [lo, (lo + hi) / 2, hi];
 
-  const handleMove = (e: MouseEvent<SVGSVGElement>) => {
+  const handleMove = (e: PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const d = ((e.clientX - rect.left - PAD.left) / innerW) * totalM;
     const index = nearestByDistance(profile, Math.min(totalM, Math.max(0, d)));
@@ -54,7 +57,9 @@ export function ElevationProfile({ coordinates, color, onHover }: Props) {
     onHover(c ? [c[0], c[1]] : null);
   };
 
-  const handleLeave = () => {
+  const handleLeave = (e: PointerEvent<SVGSVGElement>) => {
+    // Com o dedo, o ponto fica marcado depois de levantar.
+    if (e.pointerType !== 'mouse') return;
     setHoverIndex(null);
     onHover(null);
   };
@@ -66,8 +71,9 @@ export function ElevationProfile({ coordinates, color, onHover }: Props) {
       <svg
         width={width}
         height={HEIGHT}
-        onMouseMove={handleMove}
-        onMouseLeave={handleLeave}
+        onPointerDown={handleMove}
+        onPointerMove={handleMove}
+        onPointerLeave={handleLeave}
         role="img"
         aria-label={`Perfil de elevação entre ${formatMeters(rawMin)} e ${formatMeters(rawMax)}`}
       >
@@ -93,7 +99,7 @@ export function ElevationProfile({ coordinates, color, onHover }: Props) {
         )}
       </svg>
       <div className="profile-readout" aria-live="polite">
-        {hover ? `${formatKm(hover.distanceM)} · ${formatMeters(hover.elevationM)}` : 'Passa o rato no perfil para ver no mapa'}
+        {hover ? `${formatKm(hover.distanceM)} · ${formatMeters(hover.elevationM)}` : 'Percorre o perfil para ver no mapa'}
       </div>
     </div>
   );

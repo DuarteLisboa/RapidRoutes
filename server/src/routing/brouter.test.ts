@@ -44,6 +44,43 @@ describe('createBRouter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('repete os erros 5xx que trazem uma página HTML', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html><h1>502 Bad Gateway</h1></html>', { status: 502 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(geojson)));
+    const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });
+
+    await expect(router.route(points, 'fastbike')).resolves.toMatchObject({ distanceM: 5835 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('limita os pedidos simultâneos no total, mesmo quando alguns falham', async () => {
+    let active = 0;
+    let peak = 0;
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      peak = Math.max(peak, ++active);
+      const fail = ++calls % 3 === 0;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      return fail ? new Response('target island', { status: 400 }) : new Response(JSON.stringify(geojson));
+    });
+    const router = createBRouter('https://example.test', { fetchImpl, maxConcurrent: 2 });
+
+    const results = await Promise.allSettled(Array.from({ length: 9 }, () => router.route(points, 'fastbike')));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(6);
+    expect(peak).toBe(2);
+  });
+
+  it('não faz nem repete pedidos cancelados', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(geojson)));
+    const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });
+
+    await expect(router.route(points, 'fastbike', AbortSignal.abort())).rejects.toThrow();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('não repete erros definitivos e expõe a mensagem do BRouter', async () => {
     const fetchImpl = vi.fn(async () => new Response('target island detected for section 0', { status: 400 }));
     const router = createBRouter('https://example.test', { fetchImpl, retryDelayMs: 1 });

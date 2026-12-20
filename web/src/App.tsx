@@ -1,9 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { fetchLoops, type Progress } from './api';
 import { ElevationProfile } from './components/ElevationProfile';
 import { ExportPanel } from './components/ExportPanel';
 import { GenerateButton } from './components/GenerateButton';
-import { MapView } from './components/MapView';
+import { Segmented } from './components/Segmented';
 import { LegalPage, useLegalRoute } from './legal/LegalPage';
 import { formatCoords, formatDuration, formatKm, formatMeters, formatUnpaved } from './lib/format';
 import {
@@ -16,12 +16,25 @@ import {
   type Loop,
 } from './types';
 
+// O mapa (MapLibre) é a parte mais pesada: carrega à parte, para o formulário aparecer logo.
+const MapView = lazy(() =>
+  import('./components/MapView').then(
+    (m) => ({ default: m.MapView }),
+    () => ({ default: () => <p className="map-unavailable">Não foi possível carregar o mapa. Recarrega a página.</p> }),
+  ),
+);
+
+/** Desvio da distância pedida a partir do qual se avisa o utilizador (o mesmo limite do servidor). */
+const DISTANCE_WARNING = 0.25;
+
 export function App() {
   const [activity, setActivity] = useState<Activity>('road');
   const [distanceKm, setDistanceKm] = useState(60);
   const [elevation, setElevation] = useState<ElevationPreference>('any');
   const [start, setStart] = useState<LngLat | null>(null);
   const [loops, setLoops] = useState<Loop[]>([]);
+  /** Opções com que as voltas atuais foram geradas (as do formulário podem já ter mudado). */
+  const [request, setRequest] = useState<{ activity: Activity; distanceKm: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverPoint, setHoverPoint] = useState<LngLat | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,14 +47,21 @@ export function App() {
   const option = ACTIVITY_OPTIONS.find((o) => o.id === activity)!;
   const selectedIndex = loops.findIndex((l) => l.id === selectedId);
   const selected = loops[selectedIndex];
+  const usedOption = ACTIVITY_OPTIONS.find((o) => o.id === request?.activity) ?? option;
+  const farFromRequest =
+    selected && request && Math.abs(selected.distanceM / 1000 / request.distanceKm - 1) > DISTANCE_WARNING;
 
   const changeActivity = (next: Activity) => {
     setActivity(next);
     setDistanceKm(ACTIVITY_OPTIONS.find((o) => o.id === next)!.defaultKm);
   };
 
+  // As voltas pertencem à partida anterior: saem do mapa (e cancela-se um cálculo a decorrer).
   const pickStart = useCallback((point: LngLat) => {
+    abortRef.current?.abort();
     setStart(point);
+    setLoops([]);
+    setSelectedId(null);
     setError(null);
   }, []);
 
@@ -86,7 +106,9 @@ export function App() {
           },
         },
       );
+      if (controller.signal.aborted) return;
       setLoops(result);
+      setRequest({ activity, distanceKm });
       setSelectedId(result[0]?.id ?? null);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') setError((err as Error).message);
@@ -98,7 +120,7 @@ export function App() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
+      <aside className="sidebar" inert={legalRoute !== null}>
         <header>
           {/* Link para a página inicial: recarrega a app e volta ao estado inicial. */}
           <a className="brand" href="/" title="Recomeçar">
@@ -110,22 +132,7 @@ export function App() {
           </a>
         </header>
 
-        <section className="field">
-          <span className="field-label" id="activity-label">Atividade</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="activity-label">
-            {ACTIVITY_OPTIONS.map((o) => (
-              <button
-                key={o.id}
-                role="radio"
-                aria-checked={activity === o.id}
-                className={activity === o.id ? 'active' : ''}
-                onClick={() => changeActivity(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <Segmented label="Atividade" options={ACTIVITY_OPTIONS} value={activity} onChange={changeActivity} />
 
         <section className="field">
           <label className="field-label" htmlFor="distance">
@@ -142,28 +149,13 @@ export function App() {
           />
         </section>
 
-        <section className="field">
-          <span className="field-label" id="elevation-label">Desnível</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="elevation-label">
-            {ELEVATION_OPTIONS.map((o) => (
-              <button
-                key={o.id}
-                role="radio"
-                aria-checked={elevation === o.id}
-                className={elevation === o.id ? 'active' : ''}
-                onClick={() => setElevation(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <Segmented label="Desnível" options={ELEVATION_OPTIONS} value={elevation} onChange={setElevation} />
 
         <section className="field">
           <span className="field-label">Partida</span>
           <div className="start-row">
             <span className={start ? 'start-value' : 'start-value muted'}>
-              {start ? formatCoords(start[1], start[0]) : 'Clica no mapa para escolher'}
+              {start ? formatCoords(start[1], start[0]) : 'Escolhe um ponto no mapa'}
             </span>
             <button className="link-button" onClick={useMyLocation} disabled={locating}>
               {locating ? 'A localizar…' : 'Usar a minha localização'}
@@ -213,15 +205,20 @@ export function App() {
 
             {selected && (
               <div className="details">
-                <ElevationProfile coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
+                {farFromRequest && (
+                  <p className="warning" role="status">
+                    Não encontrámos uma volta de {request.distanceKm} km a partir daqui. Esta é a melhor alternativa.
+                  </p>
+                )}
+                <ElevationProfile key={selected.id} coordinates={selected.coordinates} color={loopColor(selectedIndex)} onHover={setHoverPoint} />
                 <p className="hint">
                   {Math.round(selected.overlap * 100)}% do percurso repete troços ·{' '}
                   {selected.unpavedShare !== undefined && `${Math.round(selected.unpavedShare * 100)}% em terra · `}
                   tempo estimado {formatDuration(selected.estimatedTimeS)}
                 </p>
                 <ExportPanel
-                  filename={`volta-${activity}-${Math.round(selected.distanceM / 1000)}km.gpx`}
-                  name={`Volta ${selectedIndex + 1} · ${option.label} ${formatKm(selected.distanceM)}`}
+                  filename={`volta-${usedOption.id}-${Math.round(selected.distanceM / 1000)}km.gpx`}
+                  name={`Volta ${selectedIndex + 1} · ${usedOption.label} ${formatKm(selected.distanceM)}`}
                   coordinates={selected.coordinates}
                 />
               </div>
@@ -238,17 +235,25 @@ export function App() {
         </footer>
       </aside>
 
-      <main className="map-wrapper">
-        <MapView
-          start={start}
-          loops={loops}
-          selectedId={selectedId}
-          hoverPoint={hoverPoint}
-          onPickStart={pickStart}
-          onPickWater={pickWater}
-          onSelect={setSelectedId}
-        />
-        {!start && <div className="map-hint">Clica no mapa para escolher o ponto de partida</div>}
+      <main className="map-wrapper" inert={legalRoute !== null}>
+        <Suspense fallback={null}>
+          <MapView
+            start={start}
+            loops={loops}
+            selectedId={selectedId}
+            hoverPoint={hoverPoint}
+            onPickStart={pickStart}
+            onPickWater={pickWater}
+            onSelect={setSelectedId}
+          />
+        </Suspense>
+        {!start && <div className={`map-hint ${error ? 'has-error' : ''}`}>Escolhe o ponto de partida no mapa</div>}
+        {/* Só em ecrãs pequenos, onde o erro da barra lateral pode estar fora do ecrã (já é lido lá). */}
+        {error && (
+          <div className="map-error" aria-hidden="true">
+            {error}
+          </div>
+        )}
       </main>
 
       {legalRoute && <LegalPage route={legalRoute} />}

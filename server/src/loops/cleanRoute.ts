@@ -59,6 +59,55 @@ export function removeSpurs(coords: Coord3[], options?: SpurOptions): Coord3[] {
   return spurFreeIndices(coords, options).map((i) => coords[i]!);
 }
 
+export interface DetourOptions {
+  /** Comprimento máximo de um desvio a cortar, em metros. */
+  maxLengthM?: number;
+  /** E também como fração do percurso, para não desfazer voltas curtas. */
+  maxShare?: number;
+}
+
+/**
+ * Índices dos pontos que ficam depois de remover os desvios que voltam ao mesmo cruzamento pouco
+ * depois: o percurso dá a volta a uma rotunda, sobe pela outra faixa, inverte a marcha e continua
+ * de onde estava. Acontece quando um ponto intermédio cai do lado "errado" de uma estrada, e só
+ * serve para somar quilómetros.
+ *
+ * Só conta passar exatamente no mesmo ponto: o BRouter usa os nós do OpenStreetMap, por isso os
+ * dois troços estão mesmo ligados (uma estrada que passa por cima de outra não partilha o nó).
+ */
+export function detourFreeIndices(coords: Coord3[], { maxLengthM = 3000, maxShare = 0.2 }: DetourOptions = {}): number[] {
+  const key = ([lng, lat]: Coord3) => `${lng.toFixed(6)},${lat.toFixed(6)}`;
+  const distances = [0];
+  for (let i = 1; i < coords.length; i++) distances.push(distances[i - 1]! + haversine(coords[i - 1]!, coords[i]!));
+  const limit = Math.min(maxLengthM, (distances.at(-1) ?? 0) * maxShare);
+
+  const visits = new Map<string, number[]>();
+  coords.forEach((c, i) => {
+    const list = visits.get(key(c));
+    if (list) list.push(i);
+    else visits.set(key(c), [i]);
+  });
+
+  const result: number[] = [];
+  for (let i = 0; i < coords.length; i++) {
+    result.push(i);
+    // Salta para a última passagem por este ponto dentro do limite, e repete a partir daí
+    // (pode haver vários desvios seguidos no mesmo cruzamento).
+    const sameSpot = visits.get(key(coords[i]!))!;
+    for (;;) {
+      const last = sameSpot.findLast((j) => distances[j]! - distances[i]! <= limit)!;
+      if (last <= i) break;
+      i = last;
+    }
+  }
+  return result;
+}
+
+/** O percurso sem os desvios que voltam ao mesmo cruzamento (ver `detourFreeIndices`). */
+export function removeDetours(coords: Coord3[], options?: DetourOptions): Coord3[] {
+  return detourFreeIndices(coords, options).map((i) => coords[i]!);
+}
+
 /** Desnível positivo com histerese (ignora oscilações menores do que `thresholdM`). */
 export function climb(coords: Coord3[], thresholdM = 5): number {
   if (coords.length === 0) return 0;
@@ -76,23 +125,31 @@ export function climb(coords: Coord3[], thresholdM = 5): number {
 }
 
 /**
- * Limpa um percurso do motor de routing (remove os troços sem saída).
+ * Limpa um percurso do motor de routing (remove os troços sem saída e os desvios que voltam ao mesmo sítio).
  * A distância e o desnível do motor são ajustados na mesma proporção do que foi cortado,
  * para continuarem coerentes com os valores das outras voltas. O piso de cada troço acompanha os pontos.
  */
 export function cleanRoute(route: RouteResult, options?: SpurOptions): RouteResult {
-  const kept = spurFreeIndices(route.coordinates, options);
-  const coordinates = kept.map((i) => route.coordinates[i]!);
-  const before = pathLength(route.coordinates);
+  const all = route.coordinates;
+  // Índices (no percurso original) dos pontos que ficam. Cortar um desvio pode deixar à vista
+  // outro (ex.: um "vai e volta" com um laço na ponta), por isso repete-se até não mudar.
+  let kept = all.map((_, i) => i);
+  for (let previous = Infinity; kept.length < previous; ) {
+    previous = kept.length;
+    const afterSpurs = spurFreeIndices(kept.map((i) => all[i]!), options).map((k) => kept[k]!);
+    kept = detourFreeIndices(afterSpurs.map((i) => all[i]!)).map((k) => afterSpurs[k]!);
+  }
+  const coordinates = kept.map((i) => all[i]!);
+  const before = pathLength(all);
   const after = pathLength(coordinates);
   if (before <= 0 || after >= before - 1) return route;
 
-  const climbBefore = climb(route.coordinates);
+  const climbBefore = climb(all);
   return {
     coordinates,
     distanceM: route.distanceM * (after / before),
     ascentM: climbBefore > 0 ? route.ascentM * (climb(coordinates) / climbBefore) : route.ascentM,
-    // O troço que acaba num ponto mantido tem o piso desse ponto (o corte junta pontos quase iguais).
+    // O troço que acaba num ponto mantido tem o piso desse ponto (o corte junta pontos iguais ou quase).
     ...(route.unpaved ? { unpaved: kept.map((i, k) => (k === 0 ? false : route.unpaved![i]!)) } : {}),
   };
 }

@@ -13,7 +13,7 @@ Escolhe o ponto de partida, a distância e o tipo de atividade: a app gera vári
 - Distância alvo e preferência de desnível (**indiferente / plano / com subidas**)
 - Partida com um clique no mapa ou a partir da localização GPS
 - Várias voltas alternativas, ordenadas por qualidade
-- Perfil de elevação interativo: ao passar o rato, o ponto aparece no mapa
+- Perfil de elevação interativo: ao percorrê-lo com o rato ou o dedo, o ponto aparece no mapa
 - Exportação em **GPX 1.1** e guias de importação para Strava, Garmin Connect e Komoot
 
 ![Perfil de elevação: ao passar o rato no km 13, o ponto correspondente aparece no mapa](docs/screenshots/elevation.png)
@@ -44,7 +44,7 @@ O motor de routing fica atrás de uma interface `Router` (`server/src/routing/ty
 
 As alternativas tinham custos: o OSRM é muito rápido, mas não devolve elevação e os perfis ficam fixos no pré-processamento dos dados; as APIs alojadas do GraphHopper e do OpenRouteService pedem chave e têm quotas; a Google não tem perfis de bicicleta de estrada ou gravel, nem dados de elevação no mesmo pedido.
 
-**O preço de usar o servidor público.** O brouter.de é gratuito, mas partilhado: por vezes demora ou corta pedidos longos. Por isso o cliente (`server/src/routing/brouter.ts`) repete os pedidos que falham por erros temporários (timeout, watchdog, HTTP 5xx), o gerador faz no máximo 2 pedidos em paralelo, e a API limita cada IP a 6 gerações por minuto. Se uma direção falha, guarda-se a melhor tentativa em vez de desistir de tudo.
+**O preço de usar o servidor público.** O brouter.de é gratuito, mas partilhado: por vezes demora ou corta pedidos longos. Por isso o cliente (`server/src/routing/brouter.ts`) repete os pedidos que falham por erros temporários (timeout, watchdog, HTTP 5xx), o gerador faz no máximo 2 pedidos em paralelo (4 no total, somando todos os utilizadores), a geração para se o utilizador fechar a página, e a API limita cada IP a 6 gerações por minuto. Se uma direção falha, guarda-se a melhor tentativa em vez de desistir de tudo.
 
 **Gerar voltas no servidor, não no browser.** Cada geração faz até ~18 pedidos ao BRouter. No servidor, o frontend faz um único pedido, as repetições e o paralelismo ficam escondidos, o limite de pedidos protege o BRouter, e trocar de motor de routing não mexe no frontend.
 
@@ -72,6 +72,7 @@ Os motores de routing sabem ir de A para B, mas não sabem fazer "uma volta de 4
 3. **Ajuste iterativo.** Pede-se a rota ao BRouter. Se a distância real se afastar mais de 8% da pedida, o raio é corrigido proporcionalmente (`r ← r · D / L`) e tenta-se de novo, no máximo 3 vezes.
    - **Sem ferries:** o pedido desliga-os (`profile:allow_ferries=0`) e, nos perfis que ignoram essa opção, uma rota com `route=ferry` é rejeitada.
    - **Sem becos:** quando um ponto intermédio cai no mar ou num beco, o BRouter vai até à estrada mais próxima e volta pelo mesmo caminho. Esses troços são cortados (`server/src/loops/cleanRoute.ts`) e a distância e o desnível são ajustados.
+   - **Sem passagens repetidas:** quando o percurso volta ao mesmo cruzamento pouco depois (dar a volta a uma rotunda, inverter a marcha), o desvio é cortado. Só conta passar exatamente no mesmo nó do OpenStreetMap, por isso viadutos não são afetados.
    - **Partida em terra:** o BRouter liga a partida à estrada mais próxima, mesmo a quilómetros. Se essa estrada ficar a mais de 500 m, o pedido é recusado com uma explicação. O mapa já recusa cliques na água (exceto pontes).
 4. **Várias direções.** O processo repete-se para 6 direções (com um desvio aleatório, para que "Gerar outras" dê resultados diferentes). Se uma direção falhar (por exemplo, um ponto no mar), tenta-se uma volta mais pequena.
 5. **Pontuação** (quanto mais baixa, melhor):
@@ -79,7 +80,7 @@ Os motores de routing sabem ir de A para B, mas não sabem fazer "uma volta de 4
    - **Troços repetidos:** o percurso é projetado numa grelha de ~15 m e conta-se o comprimento das arestas percorridas mais do que uma vez. Um "vai e volta" dá ~50%.
    - **Desnível:** em m/km, penalizado no modo "plano" ou quando falta no modo "com subidas".
    - **Piso:** o BRouter devolve as etiquetas OSM de cada troço; `surface` e o tipo de caminho (`track`, `path`) dizem se é de terra (`server/src/routing/surface.ts`). O peso depende da atividade: 6 em Estrada, 1,5 em Corrida e 0 em Gravel e BTT, onde a terra é o objetivo. Cada volta mostra a percentagem em terra.
-6. **Diversidade e qualidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas, tal como as que se afastam mais de 25% da distância pedida, desde que haja outras melhores.
+6. **Diversidade e qualidade.** As voltas demasiado parecidas com uma já escolhida (mais de 60% de células partilhadas) são descartadas, tal como as que se afastam mais de 25% da distância pedida, desde que haja outras melhores. O mesmo acontece às que repetem mais de 15% do percurso.
 
 ## Termos e privacidade
 

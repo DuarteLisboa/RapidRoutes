@@ -44,6 +44,8 @@ export interface GenerateOptions {
   /** Voltas com semelhança acima disto são consideradas duplicadas. */
   maxSimilarity?: number;
   random?: () => number;
+  /** Cancela a geração (ex.: o cliente fechou a página). */
+  signal?: AbortSignal;
   /** Chamado sempre que uma direção termina (com ou sem volta). */
   onProgress?: (done: number, total: number) => void;
 }
@@ -57,6 +59,9 @@ export const MAX_START_OFFSET_M = 500;
 
 /** Erro de distância a partir do qual uma volta só é mostrada se não houver outra (0,25 = ±25%). */
 export const MAX_DISTANCE_ERROR = 0.25;
+
+/** Fração repetida a partir da qual uma volta só é mostrada se não houver outra. */
+export const MAX_OVERLAP = 0.15;
 
 /** A partida está longe de qualquer estrada (no mar, num rio...). Não vale a pena tentar outras direções. */
 class StartOffRoadError extends Error {
@@ -120,10 +125,11 @@ async function loopInDirection(
   let lastError: unknown;
 
   for (let i = 0; i < opts.maxIterations; i++) {
+    opts.signal.throwIfAborted();
     const points = [req.start, ...loopWaypoints(req.start, bearing, radius, opts.waypoints), req.start];
     let route: RouteResult;
     try {
-      route = cleanRoute(await router.route(points, profile));
+      route = cleanRoute(await router.route(points, profile, opts.signal));
     } catch (err) {
       // Já temos uma volta razoável nesta direção: fica essa.
       if (best) return best;
@@ -159,6 +165,7 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
     concurrency: 2,
     maxSimilarity: 0.6,
     random: Math.random,
+    signal: new AbortController().signal,
     onProgress: () => {},
     ...options,
   };
@@ -221,7 +228,9 @@ export async function generateLoops(router: Router, req: LoopRequest, options: G
   // a não ser que não haja melhor: nesse caso fica só a mais próxima.
   const distanceError = (loop: Loop) => Math.abs(loop.distanceM - req.distanceM) / req.distanceM;
   const close = candidates.filter((c) => distanceError(c) <= MAX_DISTANCE_ERROR);
-  const pool = close.length > 0 ? close : candidates.slice(0, 1);
+  // O mesmo para as que passam demasiado pelos mesmos sítios.
+  const varied = close.filter((c) => c.overlap <= MAX_OVERLAP);
+  const pool = varied.length > 0 ? varied : close.length > 0 ? close : candidates.slice(0, 1);
 
   const picked: Loop[] = [];
   for (const candidate of pool) {
